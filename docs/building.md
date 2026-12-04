@@ -3,15 +3,17 @@
 ## Requirements
 
 - Windows 10 or 11, x64.
-- Visual Studio 2022 (17.14 or later) with:
+- Visual Studio 2026 with:
   - the **Desktop development with C++** workload,
-  - **MSVC v143 Spectre-mitigated libraries (x64/x86)**,
+  - **MSVC v145 Spectre-mitigated libraries (x64/x86)**,
   - the **Windows Driver Kit** component (provides the
     `WindowsUserModeDriver10.0` platform toolset).
 
 The WDK headers, libraries and tools themselves come from NuGet, pinned in
 [`driver/packages.config`](../driver/packages.config) (WDK and Windows SDK
-10.0.26100.6584). A separately installed WDK is not needed.
+10.0.28000.2526). A separately installed WDK is not needed. This WDK's build
+tasks require MSBuild 18 (Visual Studio 2026); Visual Studio 2022 cannot load
+them.
 
 ## Build
 

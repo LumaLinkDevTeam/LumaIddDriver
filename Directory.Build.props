@@ -4,7 +4,7 @@
          msbuild LumaIddDriver.sln -t:restore -p:RestorePackagesConfig=true
        Without a restore, an installed WDK/SDK of the same version is used. -->
   <PropertyGroup>
-    <LumaIddWdkVersion>10.0.26100.6584</LumaIddWdkVersion>
+    <LumaIddWdkVersion>10.0.28000.2526</LumaIddWdkVersion>
     <LumaIddPackages>$(MSBuildThisFileDirectory)packages\</LumaIddPackages>
   </PropertyGroup>
   <Import Project="$(LumaIddPackages)Microsoft.Windows.WDK.x64.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.WDK.x64.props" Condition="Exists('$(LumaIddPackages)Microsoft.Windows.WDK.x64.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.WDK.x64.props') and '$(Platform)' == 'x64'" />
