@@ -73,10 +73,28 @@ The driver writes its lifecycle events (device start, monitor arrival, swap
 chain and Frame Pipe activity, errors) to the Windows **Application** event
 log under the source `LumaIddDriver`.
 
-## Code signing
+## Code signing policy
 
-Release binaries are built by GitHub Actions from this repository and are
-intended to be signed through the [SignPath Foundation](https://signpath.org).
+Free code signing provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+Release binaries are built by GitHub Actions from this repository and signed
+only after approval.
+
+Team roles:
+
+- Committers and reviewers: [Members](https://github.com/orgs/LumaLinkDevTeam/people)
+- Approvers: [Tenko-Star](https://github.com/Tenko-Star)
+
+## Privacy policy
+
+This program will not transfer any information to other networked systems
+unless specifically requested by the user or the person installing or
+operating it.
+
+The driver itself has no network functionality. It only shares frames with
+local applications on the same computer, through the Frame Pipe described in
+[docs/protocol.md](docs/protocol.md).
 
 ## License
 
