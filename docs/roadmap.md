@@ -2,33 +2,34 @@
 
 This list records planned work. Nothing here is implemented yet.
 
-## Integration
+## Verification
 
-- **Client library and C ABI.** A reference client (`lumaidd.dll` +
-  `lumaidd.h`) with a stable C ABI over the Frame Pipe protocol, so that C#,
-  Rust and other languages can consume frames without implementing the
-  protocol themselves. The DLL will be built and signed together with the
-  driver.
-- **Device creation tool.** A command-line tool and library that create and
-  remove the virtual display (`SwDeviceCreate`).
-- **Sample consumer.** A minimal application that connects to the Frame Pipe
-  and displays or saves frames.
-- **Tests.** Unit tests for the protocol codec and the frame slot tracker, and
-  an end-to-end verification tool.
+- **Tests.** Unit tests for the protocol codec, the monitor description
+  (EDID/DisplayID) builder and parser, the frame slot tracker and the client
+  library.
+- **Verification tool.** An end-to-end tool that creates a display, receives
+  frames and checks timing and recovery, to be run on real Windows 10 and
+  Windows 11 machines.
 
 ## Driver capabilities
 
-- **Multiple instances.** Let the creator choose the instance ID so several
-  virtual displays can exist at once, and remove the process-wide mode state
-  the driver uses today.
 - **Configurable refresh rate.** Today every mode is 60 Hz.
+- **Multiple modes per monitor.** Today a monitor has exactly one mode, chosen
+  at creation time.
 - **HDR10, 10-bit and wide color gamut (WCG).** These need IddCx 1.10, which
   is available on Windows 11 version 23H2 and later. They will be optional
   features: the driver will check at runtime which IddCx capabilities the
   system provides (`IddCxGetVersion` and the IddCx function and field
   availability checks) and announce the result to clients through the
   capability bits of the Welcome message (see [protocol.md](protocol.md)).
-  On older systems, including Windows 10, the driver keeps working in SDR.
+  The monitor description (EDID/DisplayID) will advertise the matching color
+  capabilities. On older systems, including Windows 10, the driver keeps
+  working in SDR.
+
+## SDK
+
+- **More pixel formats.** The client library accepts B8G8R8A8_UNORM only;
+  HDR formats will follow the driver capabilities above.
 
 ## Compatibility policy
 
@@ -38,3 +39,5 @@ This list records planned work. Nothing here is implemented yet.
   numbers.
 - The Hello and Welcome messages never change their layout; protocol changes
   are introduced as new negotiated versions.
+- `lumaidd.dll` keeps its C ABI stable: functions are only added, and
+  structures only grow at the end.

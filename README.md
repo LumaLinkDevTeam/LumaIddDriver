@@ -11,39 +11,53 @@ app-agnostic interface.
   shared D3D11 textures (NT handles, keyed mutex). A client opens them by name
   and is told over a named pipe which texture holds the newest frame. Pixels
   never cross the pipe.
-- **Open protocol.** The Frame Pipe protocol is fully specified, versioned and
-  language-neutral, so any application can consume frames. Clients that only
-  need the desktop image can also capture the monitor with Desktop Duplication
-  or Windows.Graphics.Capture.
+- **Open protocol and SDK.** The Frame Pipe protocol is fully specified,
+  versioned and language-neutral. `lumaidd.dll` wraps it, together with
+  display creation, behind a stable C interface usable from C, C++, C#, Rust
+  and others. Clients that only need the desktop image can also capture the
+  monitor with Desktop Duplication or Windows.Graphics.Capture.
+- **Several displays.** Each virtual display has its own instance name,
+  resolution and monitor name, and Windows remembers its settings.
 
-> **Status:** early development (0.1.0). The driver currently supports one
-> virtual monitor with one 60 Hz mode chosen at creation time.
+> **Status:** early development (0.1.0). Each virtual monitor has one 60 Hz
+> mode chosen at creation time.
 
 ## Requirements
 
 - Windows 10 version 2004 (build 19041) or later, or Windows 11, x64.
-- Installing the driver requires administrator rights.
+- Installing the driver and creating displays require administrator rights;
+  receiving frames does not.
 
 ## Getting started
 
-1. **Install the driver package**
+1. **Install the driver package** (elevated):
 
    ```
    pnputil /add-driver LumaIddDriver.inf /install
    ```
 
-2. **Create a virtual display** from an elevated process with
-   `SwDeviceCreate`, passing the width and height as device properties. See
-   [docs/device-creation.md](docs/device-creation.md).
+2. **Create a virtual display** (elevated), with the SDK's command-line tool,
+   `lumaidd.dll`, or `SwDeviceCreate` directly:
 
-3. **Receive frames** by connecting to the device's Frame Pipe. See
-   [docs/protocol.md](docs/protocol.md).
+   ```
+   lumaidd-device create --width 1920 --height 1080
+   ```
+
+   See [docs/device-creation.md](docs/device-creation.md).
+
+3. **Receive frames** with `lumaidd.dll` (see [docs/sdk.md](docs/sdk.md)), or
+   try the sample:
+
+   ```
+   frame-capture --seconds 10 --save frame.bmp
+   ```
 
 ## Documentation
 
 | Document | Content |
 |----------|---------|
-| [docs/device-creation.md](docs/device-creation.md) | Device identity, mode properties and an example |
+| [docs/sdk.md](docs/sdk.md) | SDK contents, frame client and display creation APIs |
+| [docs/device-creation.md](docs/device-creation.md) | Device identity, creation properties, lifetime and an example |
 | [docs/protocol.md](docs/protocol.md) | Frame Pipe protocol specification |
 | [docs/building.md](docs/building.md) | Build requirements, build steps and test signing |
 | [docs/roadmap.md](docs/roadmap.md) | Planned work |
@@ -53,15 +67,27 @@ app-agnostic interface.
 | Path | Content |
 |------|---------|
 | `driver/` | Driver source, INF and Visual Studio project |
-| `protocol/` | Frame Pipe protocol definitions and codec, shared by the driver and clients |
+| `protocol/` | Frame Pipe protocol and device contract, shared by the driver and clients |
+| `sdk/` | C++ client library and `lumaidd.dll` (C interface) |
+| `tools/lumaidd-device/` | Command-line tool to create, find, rotate and remove displays |
+| `samples/frame-capture/` | Sample frame consumer in C |
 | `docs/` | Documentation |
 | `.github/workflows/` | CI build |
 
 ## Building
 
+Driver (MSBuild, WDK from NuGet):
+
 ```
 msbuild LumaIddDriver.sln -t:restore -p:RestorePackagesConfig=true
 msbuild LumaIddDriver.sln -p:Configuration=Release -p:Platform=x64
+```
+
+SDK, tools and samples (CMake):
+
+```
+cmake -S . -B build\sdk -A x64
+cmake --build build\sdk --config Release
 ```
 
 See [docs/building.md](docs/building.md) for the required Visual Studio

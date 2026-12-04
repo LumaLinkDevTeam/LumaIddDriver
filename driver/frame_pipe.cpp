@@ -32,9 +32,13 @@ void PipeError(const wchar_t* operation, DWORD error) noexcept
 
 struct Session {
     SharedTextureSlots& slots;
+    std::string_view instance;
     std::uint64_t generation = 0;
     // A disconnect that invalidates the active generation makes the worker rebuild it (ID 62).
-    ~Session() { if (generation && slots.Disconnect(generation)) events::ReportFramePipeSessionEnded(generation); }
+    ~Session()
+    {
+        if (generation && slots.Disconnect(generation)) events::ReportFramePipeSessionEnded(instance, generation);
+    }
 };
 
 bool MakeOffer(Session& session, wire::Resources& r) noexcept
@@ -105,13 +109,13 @@ void Serve(HANDLE file, HANDLE stop, SharedTextureSlots& slots, const wire::Inst
         if (!QuietAndLive(file, stop, sessionId)) return;
         WaitForSingleObject(stop, kPollMs);
     }
-    Session session{slots};
+    Session session{slots, {instance.text.data(), instance.size}};
     wire::Message offer{wire::Type::Resources, version};
     if (!MakeOffer(session, offer.resources) || sessionId != WTSGetActiveConsoleSessionId() ||
         io.Send(offer, kHandshakeMs) || io.Receive(msg, kHandshakeMs) || msg.version != version ||
         msg.type != wire::Type::Ready || msg.readyGeneration != session.generation) return;
     // Generation and size only; the resource names are never logged (ID 61).
-    events::ReportFramePipeClientAttached(session.generation, offer.resources.width, offer.resources.height);
+    events::ReportFramePipeClientAttached(session.instance, session.generation, offer.resources.width, offer.resources.height);
 
     while (QuietAndLive(file, stop, sessionId)) {
         wire::Message publication{wire::Type::Frame, version};

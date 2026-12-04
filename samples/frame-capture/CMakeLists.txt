@@ -1,0 +1,7 @@
+add_executable(frame-capture main.c)
+target_link_libraries(frame-capture PRIVATE lumaidd)
+target_compile_definitions(frame-capture PRIVATE UNICODE _UNICODE)
+if(MSVC)
+    target_compile_options(frame-capture PRIVATE /W4 /utf-8)
+endif()
+install(TARGETS frame-capture RUNTIME DESTINATION bin)

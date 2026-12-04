@@ -340,25 +340,30 @@ void ReportAdapterInitFinished(long initStatus, bool powered) noexcept
     Emit(Id::AdapterInitFinished, LevelOf(initStatus), sentence, fields);
 }
 
-void ReportD0Entry(const wchar_t* previousState, const wchar_t* step, ModeSize mode, long status) noexcept
+void ReportD0Entry(const wchar_t* previousState, const wchar_t* step, ModeSize mode, std::wstring_view instanceId,
+                   long status) noexcept
 {
     const ModeText modeText = Describe(mode);
     Sentence sentence;
     Fields fields;
     Format(sentence, L"D0Entry from %ls %ls (%ls; mode %ls; NTSTATUS 0x%08lX).", previousState, Outcome(status),
         step, modeText.text, Hex(status));
-    Format(fields, L"status=0x%08lX previous_state=%ls step=\"%ls\" width=%u height=%u", Hex(status), previousState,
-        step, mode.width, mode.height);
+    // The instance ID goes last: a maximal ID is the part that gets cut.
+    Format(fields, L"status=0x%08lX previous_state=%ls step=\"%ls\" width=%u height=%u instance=\"%.*ls\"",
+        Hex(status), previousState, step, mode.width, mode.height, static_cast<int>(instanceId.size()),
+        instanceId.empty() ? L"" : instanceId.data());
     Emit(Id::D0Entry, LevelOf(status), sentence, fields);
 }
 
-void ReportD0Exit(const wchar_t* targetState, const wchar_t* monitor, long status) noexcept
+void ReportD0Exit(const wchar_t* targetState, std::wstring_view instanceId, const wchar_t* monitor,
+                  long status) noexcept
 {
     Sentence sentence;
     Fields fields;
     Format(sentence, L"D0Exit to %ls %ls (%ls; NTSTATUS 0x%08lX).", targetState, Outcome(status), monitor,
         Hex(status));
-    Format(fields, L"status=0x%08lX target_state=%ls monitor=\"%ls\"", Hex(status), targetState, monitor);
+    Format(fields, L"status=0x%08lX target_state=%ls monitor=\"%ls\" instance=\"%.*ls\"", Hex(status), targetState,
+        monitor, static_cast<int>(instanceId.size()), instanceId.empty() ? L"" : instanceId.data());
     Emit(Id::D0Exit, LevelOf(status), sentence, fields);
 }
 
@@ -420,7 +425,7 @@ void ReportMissingMonitorContext(MonitorCallback callback, long status) noexcept
     Emit(Id::MissingMonitorContext, DriverEventLevel::Error, sentence, fields);
 }
 
-void ReportSwapChainAssigned(ModeSize mode, ModeSize committed, bool replaced) noexcept
+void ReportSwapChainAssigned(std::string_view instance, ModeSize mode, ModeSize committed, bool replaced) noexcept
 {
     const ModeText modeText = Describe(mode);
     const ModeText committedText = Describe(committed);
@@ -428,8 +433,9 @@ void ReportSwapChainAssigned(ModeSize mode, ModeSize committed, bool replaced) n
     Fields fields;
     Format(sentence, L"SwapChain assigned for monitor mode %ls (committed mode %ls)%ls.", modeText.text,
         committedText.text, replaced ? L"; the previous worker was stopped first" : L"");
-    Format(fields, L"width=%u height=%u committed_width=%u committed_height=%u replaced=%d", mode.width, mode.height,
-        committed.width, committed.height, replaced ? 1 : 0);
+    Format(fields, L"width=%u height=%u committed_width=%u committed_height=%u replaced=%d instance=\"%.*hs\"",
+        mode.width, mode.height, committed.width, committed.height, replaced ? 1 : 0, static_cast<int>(instance.size()),
+        instance.empty() ? "" : instance.data());
     Emit(Id::SwapChainAssigned, DriverEventLevel::Information, sentence, fields);
 }
 
@@ -526,23 +532,27 @@ void ReportFramePipeError(const wchar_t* operation, unsigned long error) noexcep
     Emit(Id::FramePipeError, DriverEventLevel::Error, sentence, fields);
 }
 
-void ReportFramePipeClientAttached(std::uint64_t generation, std::uint32_t width, std::uint32_t height) noexcept
+void ReportFramePipeClientAttached(std::string_view instance, std::uint64_t generation, std::uint32_t width,
+                                   std::uint32_t height) noexcept
 {
     Sentence sentence;
     Fields fields;
     Format(sentence, L"A Frame Pipe client attached to shared texture generation %llu (%ux%u).",
         static_cast<unsigned long long>(generation), width, height);
-    Format(fields, L"generation=%llu width=%u height=%u", static_cast<unsigned long long>(generation), width, height);
+    Format(fields, L"generation=%llu width=%u height=%u instance=\"%.*hs\"",
+        static_cast<unsigned long long>(generation), width, height, static_cast<int>(instance.size()),
+        instance.empty() ? "" : instance.data());
     Emit(Id::FramePipeClientAttached, DriverEventLevel::Information, sentence, fields);
 }
 
-void ReportFramePipeSessionEnded(std::uint64_t generation) noexcept
+void ReportFramePipeSessionEnded(std::string_view instance, std::uint64_t generation) noexcept
 {
     Sentence sentence;
     Fields fields;
     Format(sentence, L"The Frame Pipe session on shared texture generation %llu ended; the generation was "
         L"invalidated and will be rebuilt.", static_cast<unsigned long long>(generation));
-    Format(fields, L"generation=%llu", static_cast<unsigned long long>(generation));
+    Format(fields, L"generation=%llu instance=\"%.*hs\"", static_cast<unsigned long long>(generation),
+        static_cast<int>(instance.size()), instance.empty() ? "" : instance.data());
     Emit(Id::FramePipeSessionEnded, DriverEventLevel::Information, sentence, fields);
 }
 
@@ -550,7 +560,7 @@ void ReportModePropertyError(const wchar_t* side, const wchar_t* problem, long s
 {
     Sentence sentence;
     Fields fields;
-    Format(sentence, L"The mode %ls property %ls (NTSTATUS 0x%08lX); no display mode is exposed.", side, problem,
+    Format(sentence, L"The %ls creation property %ls (NTSTATUS 0x%08lX); no display mode is exposed.", side, problem,
         Hex(status));
     Format(fields, L"status=0x%08lX side=%ls problem=\"%ls\"", Hex(status), side, problem);
     Emit(Id::ModeProperty, DriverEventLevel::Error, sentence, fields);

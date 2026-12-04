@@ -3,32 +3,32 @@
 
 #include <devpropdef.h>
 
+#include "lumaidd/protocol/device_contract.h"
 #include "mode_state.h"
 
 namespace lumaidd::driver {
 
-// Device identity a creator passes to SwDeviceCreate (see docs/device-creation.md).
-// The hardware ID must also match LumaIddDriver.inf. The embedded NUL plus the
-// implicit terminator form the double-NUL-terminated list SwDeviceCreate uses.
-inline constexpr wchar_t kHardwareIds[] = L"LumaIddDriver\\VirtualDisplay\0";
-inline constexpr wchar_t kEnumeratorName[] = L"LumaIddDriver";
-inline constexpr wchar_t kInstanceId[] = L"VirtualDisplay";
-inline constexpr wchar_t kDeviceDescription[] = L"LumaIddDriver Virtual Display";
+// Device identity a creator passes to SwDeviceCreate; see
+// lumaidd/protocol/device_contract.h and docs/device-creation.md.
+inline constexpr const wchar_t* kDeviceDescription = protocol::kDeviceDescription;
+inline constexpr unsigned kRefreshHz = protocol::kRefreshHz;
 
-// Stable container reported by IddCx for this driver's single virtual monitor.
-inline constexpr GUID kMonitorContainerId{
-    0x35037349, 0x559b, 0x4197, {0xb0, 0x12, 0x64, 0xd7, 0x8a, 0x64, 0x7c, 0x57}};
-inline constexpr unsigned kRefreshHz = 60;
+constexpr DEVPROPKEY MakePropertyKey(std::uint32_t pid) noexcept
+{
+    const auto& s = protocol::kPropertySet;
+    return DEVPROPKEY{{s.data1, s.data2, s.data3,
+        {s.data4[0], s.data4[1], s.data4[2], s.data4[3], s.data4[4], s.data4[5], s.data4[6], s.data4[7]}}, pid};
+}
 
-// Creation-time device properties, not a runtime control channel. Both are
-// DEVPROP_TYPE_UINT32 and required: the width and height in pixels of the
-// device's only mode (unrotated, kRefreshHz), within IsSupportedModeSize.
-// The driver reads them once at D0Entry; a missing, malformed or unsupported
-// value fails the device start without exposing any mode. A different size
-// needs a new device.
-inline constexpr DEVPROPKEY kModeWidthKey{
-    {0xe762bf3e, 0x8ac4, 0x4512, {0xa1, 0xfa, 0x07, 0x24, 0x38, 0x8d, 0x50, 0xf6}}, 2};
-inline constexpr DEVPROPKEY kModeHeightKey{
-    {0xe762bf3e, 0x8ac4, 0x4512, {0xa1, 0xfa, 0x07, 0x24, 0x38, 0x8d, 0x50, 0xf6}}, 3};
+// Creation-time device properties, not a runtime control channel. Width and
+// height are DEVPROP_TYPE_UINT32 and required: the size in pixels of the
+// device's only mode (unrotated, kRefreshHz), within IsSupportedModeSize. The
+// monitor name is an optional DEVPROP_TYPE_STRING (printable ASCII, at most
+// 13 characters). The driver reads them once at D0Entry; a missing, malformed
+// or unsupported value fails the device start without exposing any mode. A
+// different size needs a new device.
+inline constexpr DEVPROPKEY kModeWidthKey = MakePropertyKey(protocol::kModeWidthPid);
+inline constexpr DEVPROPKEY kModeHeightKey = MakePropertyKey(protocol::kModeHeightPid);
+inline constexpr DEVPROPKEY kMonitorNameKey = MakePropertyKey(protocol::kMonitorNamePid);
 
 } // namespace lumaidd::driver

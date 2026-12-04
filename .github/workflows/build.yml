@@ -35,6 +35,19 @@ jobs:
       - name: Build
         run: msbuild LumaIddDriver.sln -p:Configuration=${{ matrix.configuration }} -p:Platform=x64 -nologo -v:m
 
+      - name: Build SDK, tools and samples (CMake)
+        run: |
+          cmake -S . -B build/sdk -A x64
+          cmake --build build/sdk --config ${{ matrix.configuration }}
+          cmake --install build/sdk --config ${{ matrix.configuration }} --prefix build/package/sdk
+
+      - name: Upload SDK (unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumaIddDriver-SDK-${{ matrix.configuration }}-x64-unsigned
+          path: build/package/sdk/
+          if-no-files-found: error
+
       - name: Upload driver package (unsigned)
         uses: actions/upload-artifact@v4
         with:

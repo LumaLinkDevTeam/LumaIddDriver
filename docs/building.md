@@ -40,13 +40,32 @@ Output:
 
 Both `build\` and `packages\` are ignored by Git.
 
+## SDK, tools and samples
+
+`lumaidd.dll`, the C++ client library, `lumaidd-device` and `frame-capture`
+are built with CMake (3.21 or later, included with Visual Studio). They need
+only the Windows SDK, not the WDK:
+
+```
+cmake -S . -B build\sdk -A x64
+cmake --build build\sdk --config Release
+cmake --install build\sdk --config Release --prefix build\package\sdk
+```
+
+The executables and `lumaidd.dll` are placed together in
+`build\sdk\bin\<Configuration>\`. The install step produces the SDK package
+layout described in [sdk.md](sdk.md). Everything is built with the static C
+runtime, so no Visual C++ redistributable is needed.
+
 ## Versioning
 
-The driver version is set in two places, which must match:
+The version is set in these places, which must match:
 
 - `driver/LumaIddDriver.rc` (`FILEVERSION`, `PRODUCTVERSION` and the strings),
 - `driver/LumaIddDriver.vcxproj` (`<Inf><TimeStamp>`), which StampInf writes
-  into `DriverVer` of the packaged INF together with the build date.
+  into `DriverVer` of the packaged INF together with the build date,
+- `CMakeLists.txt` (`project(... VERSION ...)`), `sdk/dll/lumaidd.rc` and the
+  `LUMAIDD_VERSION_*` macros in `sdk/include/lumaidd/lumaidd.h`.
 
 ## Signing
 

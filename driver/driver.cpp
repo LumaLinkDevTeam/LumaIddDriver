@@ -17,7 +17,10 @@
 #include <dxgi1_5.h>
 #include <wrl.h>
 
+#include <algorithm>
+#include <cstring>
 #include <cwchar>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -27,6 +30,7 @@
 #include <utility>
 
 #include "device_contract.h"
+#include "monitor_description.h"
 #include "shared_texture_slots.h"
 #include "frame_pipe.h"
 #include "driver_event_log.h"
@@ -41,11 +45,8 @@ using Microsoft::WRL::Wrappers::Event;
 constexpr UINT kModeCount = 1;
 constexpr DWORD kFrameWaitMs = 16;
 
-// OnParseMonitorDescription receives no monitor or adapter. The SW device has
-// a fixed instance ID, so a driver host serves one device at a time:
-// this is the mode its D0Entry read, {} after a failed read. IddCx routes this
-// driver's empty description to OnGetDefaultModes, which uses the monitor's own.
-AtomicModeSize g_hostMode;
+// Device instance ID text, NUL-terminated (PnP MAX_DEVICE_ID_LEN includes the NUL).
+using InstanceText = wchar_t[protocol::ipc::kMaxInstanceBytes + 1];
 
 void LogMode(const wchar_t* message, ModeSize mode)
 {
@@ -344,7 +345,8 @@ public:
         }
         m_sharedTextures = processor->SharedTextures();
         m_processor = std::move(processor);
-        events::ReportSwapChainAssigned(supportedMode, modes.Committed(), replaced);
+        events::ReportSwapChainAssigned({m_instance.text.data(), m_instance.size}, supportedMode, modes.Committed(),
+            replaced);
         return STATUS_SUCCESS;
     }
 
@@ -437,12 +439,16 @@ public:
     NTSTATUS AdapterInitFinished(NTSTATUS initStatus);
 
 private:
+    NTSTATUS ReadInstanceId();
     NTSTATUS ReadModeSide(const DEVPROPKEY& key, const wchar_t* side, ULONG& value);
     NTSTATUS ReadModeSize();
+    NTSTATUS ReadMonitorName();
+    NTSTATUS ReadCreationProperties();
     NTSTATUS InitAdapter();
     NTSTATUS ArriveMonitor();
     // Reports the arrival outcome (Event Log ID 40) and returns status.
-    NTSTATUS ArrivalResult(const wchar_t* step, std::wstring_view instanceId, NTSTATUS status) const noexcept;
+    NTSTATUS ArrivalResult(const wchar_t* step, NTSTATUS status) const noexcept;
+    std::wstring_view InstanceView() const noexcept { return {m_instanceText, m_instanceLength}; }
 
     const WDFDEVICE m_device;
     // Only the three lifecycle callbacks take this lock. Monitor callbacks can
@@ -451,7 +457,12 @@ private:
     IDDCX_ADAPTER m_adapter = nullptr; // IddCx/WDF owns it for the device lifetime.
     IDDCX_MONITOR m_monitor = nullptr;
     NTSTATUS m_adapterStatus = STATUS_PENDING;
-    ModeSize m_mode{}; // Set only from valid creation properties, before InitAdapter.
+    // Set only from valid creation properties, before InitAdapter.
+    ModeSize m_mode{};
+    InstanceText m_instanceText{};
+    std::size_t m_instanceLength = 0;
+    protocol::ipc::InstanceId m_instance{};
+    char m_monitorName[protocol::kMaxMonitorNameChars + 1]{};
     bool m_powered = false;
 };
 
@@ -463,10 +474,78 @@ WDF_DECLARE_CONTEXT_TYPE(DeviceObjectContext);
 void LogModeProperty(const wchar_t* side, const wchar_t* problem, NTSTATUS status)
 {
     wchar_t text[192]{};
-    swprintf_s(text, L"LumaIddDriver: mode %ls property %ls (NTSTATUS 0x%08lX); no display mode is exposed.\n",
+    swprintf_s(text, L"LumaIddDriver: %ls property %ls (NTSTATUS 0x%08lX); no display mode is exposed.\n",
         side, problem, static_cast<unsigned long>(status));
     OutputDebugStringW(text);
     events::ReportModePropertyError(side, problem, status);
+}
+
+NTSTATUS DeviceContext::ReadInstanceId()
+{
+    // Bind this device's monitor, Frame Pipe and Event Log records to the
+    // devnode actually hosting us, never to the model's shared hardware ID.
+    WDF_DEVICE_PROPERTY_DATA property;
+    WDF_DEVICE_PROPERTY_DATA_INIT(&property, &DEVPKEY_Device_InstanceId);
+    InstanceText raw{};
+    ULONG bytes = 0;
+    DEVPROPTYPE type = DEVPROP_TYPE_EMPTY;
+    const NTSTATUS queried = WdfDeviceQueryPropertyEx(m_device, &property, sizeof(raw), raw, &bytes, &type);
+    if (!NT_SUCCESS(queried)) {
+        LogModeProperty(L"instance ID", L"could not be read", queried);
+        return queried;
+    }
+    protocol::ipc::InstanceId instance;
+    if (type != DEVPROP_TYPE_STRING || bytes < sizeof(wchar_t) || bytes > sizeof(raw) ||
+        bytes % sizeof(wchar_t) != 0 || raw[bytes / sizeof(wchar_t) - 1] != L'\0' ||
+        !protocol::ipc::SetInstanceId({raw, bytes / sizeof(wchar_t) - 1}, instance)) {
+        LogModeProperty(L"instance ID", L"is not a supported device instance ID", STATUS_INVALID_PARAMETER);
+        return STATUS_INVALID_PARAMETER;
+    }
+    std::copy(std::begin(raw), std::end(raw), std::begin(m_instanceText));
+    m_instanceLength = bytes / sizeof(wchar_t) - 1;
+    m_instance = instance;
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS DeviceContext::ReadMonitorName()
+{
+    // Optional: without the property the default name is used.
+    WDF_DEVICE_PROPERTY_DATA property;
+    WDF_DEVICE_PROPERTY_DATA_INIT(&property, &kMonitorNameKey);
+    wchar_t raw[protocol::kMaxMonitorNameChars + 1]{};
+    ULONG bytes = 0;
+    DEVPROPTYPE type = DEVPROP_TYPE_EMPTY;
+    const NTSTATUS status = WdfDeviceQueryPropertyEx(m_device, &property, sizeof(raw), raw, &bytes, &type);
+    const char* fallback = protocol::kDefaultMonitorName;
+    std::size_t length = 0;
+    if (status == STATUS_OBJECT_NAME_NOT_FOUND || status == STATUS_NOT_FOUND) {
+        while (fallback[length]) {
+            m_monitorName[length] = fallback[length];
+            ++length;
+        }
+        m_monitorName[length] = '\0';
+        return STATUS_SUCCESS;
+    }
+    if (!NT_SUCCESS(status) || type != DEVPROP_TYPE_STRING || bytes < sizeof(wchar_t) ||
+        bytes % sizeof(wchar_t) != 0 || raw[bytes / sizeof(wchar_t) - 1] != L'\0' ||
+        !protocol::IsValidMonitorName(std::wstring_view{raw, bytes / sizeof(wchar_t) - 1})) {
+        LogModeProperty(L"monitor name", L"is not 1-13 printable ASCII characters",
+            NT_SUCCESS(status) ? STATUS_INVALID_PARAMETER : status);
+        return NT_SUCCESS(status) ? STATUS_INVALID_PARAMETER : status;
+    }
+    length = bytes / sizeof(wchar_t) - 1;
+    for (std::size_t i = 0; i < length; ++i) m_monitorName[i] = static_cast<char>(raw[i]);
+    m_monitorName[length] = '\0';
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS DeviceContext::ReadCreationProperties()
+{
+    NTSTATUS status = ReadInstanceId();
+    if (NT_SUCCESS(status)) status = ReadModeSize();
+    if (NT_SUCCESS(status)) status = ReadMonitorName();
+    if (!NT_SUCCESS(status)) m_mode = {};
+    return status;
 }
 
 NTSTATUS DeviceContext::ReadModeSide(const DEVPROPKEY& key, const wchar_t* side, ULONG& value)
@@ -516,7 +595,6 @@ NTSTATUS DeviceContext::ReadModeSize()
     if (NT_SUCCESS(status)) {
         LogMode(L"device mode from creation properties", m_mode);
     }
-    g_hostMode.Store(m_mode);
     return status;
 }
 
@@ -555,9 +633,9 @@ NTSTATUS DeviceContext::InitAdapter()
     return status;
 }
 
-NTSTATUS DeviceContext::ArrivalResult(const wchar_t* step, std::wstring_view instanceId, NTSTATUS status) const noexcept
+NTSTATUS DeviceContext::ArrivalResult(const wchar_t* step, NTSTATUS status) const noexcept
 {
-    events::ReportMonitorArrival(step, m_mode, instanceId, status);
+    events::ReportMonitorArrival(step, m_mode, InstanceView(), status);
     return status;
 }
 
@@ -565,31 +643,22 @@ NTSTATUS DeviceContext::ArriveMonitor()
 {
     if (m_monitor) {
         // A failed departure must not lead to two active monitor objects.
-        return ArrivalResult(L"the check for a monitor that has not departed", {}, STATUS_DEVICE_NOT_READY);
+        return ArrivalResult(L"the check for a monitor that has not departed", STATUS_DEVICE_NOT_READY);
     }
-    if (!IsSupportedModeSize(m_mode)) {
-        // Never a monitor without its one mode.
-        return ArrivalResult(L"the mode check", {}, STATUS_INVALID_DEVICE_STATE);
+    if (!IsSupportedModeSize(m_mode) || m_instanceLength == 0) {
+        // Never a monitor without its one mode or its identity.
+        return ArrivalResult(L"the mode check", STATUS_INVALID_DEVICE_STATE);
     }
-
-    // Bind this monitor's listener to the adapter devnode actually hosting us,
-    // never to the model's shared hardware ID or a guessed SWD instance name.
-    WDF_DEVICE_PROPERTY_DATA property;
-    WDF_DEVICE_PROPERTY_DATA_INIT(&property, &DEVPKEY_Device_InstanceId);
-    wchar_t rawId[protocol::ipc::kMaxInstanceBytes + 1]{};
-    ULONG bytes = 0;
-    DEVPROPTYPE type = DEVPROP_TYPE_EMPTY;
-    const NTSTATUS queried = WdfDeviceQueryPropertyEx(m_device, &property, sizeof(rawId), rawId, &bytes, &type);
-    if (!NT_SUCCESS(queried)) return ArrivalResult(L"the instance ID query", {}, queried);
-    protocol::ipc::InstanceId instance;
-    if (type != DEVPROP_TYPE_STRING || bytes < sizeof(wchar_t) || bytes > sizeof(rawId) ||
-        bytes % sizeof(wchar_t) != 0 || rawId[bytes / sizeof(wchar_t) - 1] != L'\0' ||
-        !protocol::ipc::SetInstanceId({rawId, bytes / sizeof(wchar_t) - 1}, instance))
-        return ArrivalResult(L"the instance ID check", {}, STATUS_INVALID_PARAMETER);
-    const std::wstring_view instanceId{rawId, bytes / sizeof(wchar_t) - 1};
-    auto context = std::unique_ptr<MonitorContext>(new (std::nothrow) MonitorContext(m_mode, instance));
+    // The description carries the mode, so EvtIddCxParseMonitorDescription
+    // needs no per-device state, and the identity (name, serial) Windows uses
+    // to remember this monitor's settings.
+    MonitorDescription description;
+    if (!BuildMonitorDescription(m_mode, m_monitorName, MonitorSerialNumber(InstanceView()), description)) {
+        return ArrivalResult(L"the monitor description build", STATUS_INVALID_PARAMETER);
+    }
+    auto context = std::unique_ptr<MonitorContext>(new (std::nothrow) MonitorContext(m_mode, m_instance));
     if (!context) {
-        return ArrivalResult(L"the monitor context allocation", instanceId, STATUS_INSUFFICIENT_RESOURCES);
+        return ArrivalResult(L"the monitor context allocation", STATUS_INSUFFICIENT_RESOURCES);
     }
     WDF_OBJECT_ATTRIBUTES attributes;
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&attributes, MonitorObjectContext);
@@ -607,11 +676,16 @@ NTSTATUS DeviceContext::ArriveMonitor()
     // Report HDMI as in IddSample; Windows decides the INDIRECT_* classification.
     info.MonitorType = DISPLAYCONFIG_OUTPUT_TECHNOLOGY_HDMI;
     info.ConnectorIndex = 0;
-    info.MonitorContainerId = kMonitorContainerId;
-    // This is an EDID-less virtual monitor, not a copy of a physical panel.
-    // The empty descriptor selects GetDefaultDescriptionModes.
+    // One container per device instance, so Windows groups each virtual
+    // monitor separately.
+    const auto container = MonitorContainerBytes(InstanceView());
+    static_assert(sizeof(GUID) == std::tuple_size_v<decltype(container)>);
+    std::memcpy(&info.MonitorContainerId, container.data(), container.size());
     info.MonitorDescription.Size = sizeof(info.MonitorDescription);
-    info.MonitorDescription.Type = IDDCX_MONITOR_DESCRIPTION_TYPE_EDID;
+    info.MonitorDescription.Type = description.kind == DescriptionKind::Edid
+        ? IDDCX_MONITOR_DESCRIPTION_TYPE_EDID : IDDCX_MONITOR_DESCRIPTION_TYPE_DISPLAYID_AND_EDID;
+    info.MonitorDescription.DataSize = static_cast<UINT>(description.size);
+    info.MonitorDescription.pData = description.bytes.data();
 
     IDARG_IN_MONITORCREATE args{};
     args.ObjectAttributes = &attributes;
@@ -619,7 +693,7 @@ NTSTATUS DeviceContext::ArriveMonitor()
     IDARG_OUT_MONITORCREATE output{};
     NTSTATUS status = IddCxMonitorCreate(m_adapter, &args, &output);
     if (!NT_SUCCESS(status)) {
-        return ArrivalResult(L"IddCxMonitorCreate", instanceId, status);
+        return ArrivalResult(L"IddCxMonitorCreate", status);
     }
 
     const IDDCX_MONITOR monitor = output.MonitorObject;
@@ -627,17 +701,17 @@ NTSTATUS DeviceContext::ArriveMonitor()
     if (!wrapper) {
         // Never write through a missing wrapper; the unique_ptr frees our context.
         WdfObjectDelete(monitor);
-        return ArrivalResult(L"the monitor context lookup", instanceId, STATUS_INVALID_DEVICE_STATE);
+        return ArrivalResult(L"the monitor context lookup", STATUS_INVALID_DEVICE_STATE);
     }
     wrapper->context = context.release();
     IDARG_OUT_MONITORARRIVAL arrival{};
     status = IddCxMonitorArrival(monitor, &arrival);
     if (!NT_SUCCESS(status)) {
         WdfObjectDelete(monitor);
-        return ArrivalResult(L"IddCxMonitorArrival", instanceId, status);
+        return ArrivalResult(L"IddCxMonitorArrival", status);
     }
     m_monitor = monitor;
-    return ArrivalResult(L"IddCxMonitorArrival", instanceId, STATUS_SUCCESS);
+    return ArrivalResult(L"IddCxMonitorArrival", STATUS_SUCCESS);
 }
 
 NTSTATUS DeviceContext::D0Entry(WDF_POWER_DEVICE_STATE previousState)
@@ -647,8 +721,8 @@ NTSTATUS DeviceContext::D0Entry(WDF_POWER_DEVICE_STATE previousState)
     NTSTATUS status = m_adapterStatus;
     const wchar_t* step = nullptr;
     if (!m_adapter) {
-        step = L"read the mode and start adapter initialization";
-        status = ReadModeSize();
+        step = L"read the creation properties and start adapter initialization";
+        status = ReadCreationProperties();
         if (NT_SUCCESS(status)) {
             status = InitAdapter();
         }
@@ -664,7 +738,7 @@ NTSTATUS DeviceContext::D0Entry(WDF_POWER_DEVICE_STATE previousState)
     if (!NT_SUCCESS(status)) {
         m_powered = false;
     }
-    events::ReportD0Entry(PowerStateName(previousState), step, m_mode, status);
+    events::ReportD0Entry(PowerStateName(previousState), step, m_mode, InstanceView(), status);
     return status;
 }
 
@@ -673,7 +747,7 @@ NTSTATUS DeviceContext::D0Exit(WDF_POWER_DEVICE_STATE targetState)
     std::lock_guard lock(m_lifecycleMutex);
     m_powered = false;
     if (!m_monitor) {
-        events::ReportD0Exit(PowerStateName(targetState), L"no monitor", STATUS_SUCCESS);
+        events::ReportD0Exit(PowerStateName(targetState), InstanceView(), L"no monitor", STATUS_SUCCESS);
         return STATUS_SUCCESS;
     }
 
@@ -683,7 +757,8 @@ NTSTATUS DeviceContext::D0Exit(WDF_POWER_DEVICE_STATE targetState)
         // quiesced, so the monitor is neither departed nor forgotten: as after
         // a failed departure, the next D0Entry's arrival fails explicitly.
         events::ReportMissingMonitorContext(events::MonitorCallback::D0Exit, STATUS_INVALID_DEVICE_STATE);
-        events::ReportD0Exit(PowerStateName(targetState), L"monitor context missing", STATUS_INVALID_DEVICE_STATE);
+        events::ReportD0Exit(PowerStateName(targetState), InstanceView(), L"monitor context missing",
+            STATUS_INVALID_DEVICE_STATE);
         return STATUS_INVALID_DEVICE_STATE;
     }
     context->Quiesce();
@@ -693,7 +768,7 @@ NTSTATUS DeviceContext::D0Exit(WDF_POWER_DEVICE_STATE targetState)
         // Departure relinquishes the monitor to IddCx; no further use/delete.
         m_monitor = nullptr;
     }
-    events::ReportD0Exit(PowerStateName(targetState),
+    events::ReportD0Exit(PowerStateName(targetState), InstanceView(),
         NT_SUCCESS(status) ? L"monitor departed" : L"monitor departure failed", status);
     return status;
 }
@@ -870,16 +945,23 @@ _Use_decl_annotations_
 NTSTATUS OnParseMonitorDescription(const IDARG_IN_PARSEMONITORDESCRIPTION* args,
                                    IDARG_OUT_PARSEMONITORDESCRIPTION* output)
 {
-    // Like IddSample, accept only the description this driver reports; there
-    // is no real or synthetic EDID to parse. IddCx normally routes this empty
-    // description to OnGetDefaultModes, which has the per-monitor size.
-    if (args->MonitorDescription.Type != IDDCX_MONITOR_DESCRIPTION_TYPE_EDID ||
-        args->MonitorDescription.DataSize != 0) {
+    // IddCx passes no monitor or adapter here, so the mode is read from the
+    // description this driver generated in ArriveMonitor (see
+    // monitor_description.h). Anything else is rejected without a mode.
+    const auto& description = args->MonitorDescription;
+    ModeSize mode{};
+    if (description.pData && description.DataSize != 0 &&
+        (description.Type == IDDCX_MONITOR_DESCRIPTION_TYPE_EDID ||
+         description.Type == IDDCX_MONITOR_DESCRIPTION_TYPE_DISPLAYID_AND_EDID)) {
+        mode = ParseMonitorDescription(static_cast<DescriptionKind>(description.Type),
+            {static_cast<const std::uint8_t*>(description.pData), description.DataSize});
+    }
+    if (!mode.IsSet()) {
         output->MonitorModeBufferOutputCount = 0;
         return STATUS_INVALID_PARAMETER;
     }
     return FillMonitorModes(args->MonitorModeBufferInputCount, args->pMonitorModes,
-        g_hostMode.Load(), output->MonitorModeBufferOutputCount, output->PreferredMonitorModeIdx);
+        mode, output->MonitorModeBufferOutputCount, output->PreferredMonitorModeIdx);
 }
 
 _Use_decl_annotations_

@@ -69,6 +69,7 @@
     <ClCompile Include="shared_texture_slots.cpp" />
     <ClCompile Include="frame_pipe.cpp" />
     <ClCompile Include="driver_event_log.cpp" />
+    <ClCompile Include="monitor_description.cpp" />
     <ClCompile Include="..\protocol\src\pipe_protocol.cpp" />
     <ClInclude Include="frame_pipe.h" />
     <ClInclude Include="pipe_channel.h" />
@@ -77,9 +78,11 @@
     <ClInclude Include="device_contract.h" />
     <ClInclude Include="frame_slot_tracker.h" />
     <ClInclude Include="mode_state.h" />
+    <ClInclude Include="monitor_description.h" />
     <ClInclude Include="shared_texture_slots.h" />
     <ClInclude Include="..\protocol\include\lumaidd\protocol\pipe_protocol.h" />
     <ClInclude Include="..\protocol\include\lumaidd\protocol\frame_contract.h" />
+    <ClInclude Include="..\protocol\include\lumaidd\protocol\device_contract.h" />
     <ResourceCompile Include="LumaIddDriver.rc" />
     <Inf Include="LumaIddDriver.inf" />
     <FilesToPackage Include="$(TargetPath)" />

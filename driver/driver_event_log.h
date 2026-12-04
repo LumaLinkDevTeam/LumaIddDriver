@@ -86,12 +86,16 @@ void ReportDriverLoaded() noexcept;
 void ReportDeviceAddFailed(const wchar_t* step, long status) noexcept;
 void ReportAdapterInit(long status) noexcept;
 void ReportAdapterInitFinished(long initStatus, bool powered) noexcept;
-void ReportD0Entry(const wchar_t* previousState, const wchar_t* step, ModeSize mode, long status) noexcept;
-void ReportD0Exit(const wchar_t* targetState, const wchar_t* monitor, long status) noexcept;
+// instanceId: the device instance ID; empty if it could not be read yet.
+void ReportD0Entry(const wchar_t* previousState, const wchar_t* step, ModeSize mode, std::wstring_view instanceId,
+                   long status) noexcept;
+void ReportD0Exit(const wchar_t* targetState, std::wstring_view instanceId, const wchar_t* monitor,
+                  long status) noexcept;
 void ReportMonitorArrival(const wchar_t* step, ModeSize mode, std::wstring_view instanceId, long status) noexcept;
 void ReportMonitorDeparture(long status) noexcept;
 void ReportMissingMonitorContext(MonitorCallback callback, long status) noexcept;
-void ReportSwapChainAssigned(ModeSize mode, ModeSize committed, bool replaced) noexcept;
+// instance: the canonical (upper-case ASCII) device instance ID.
+void ReportSwapChainAssigned(std::string_view instance, ModeSize mode, ModeSize committed, bool replaced) noexcept;
 void ReportSwapChainAssignRefused(long status) noexcept;
 void ReportSwapChainAssignFailed(const wchar_t* step, long status) noexcept;
 // surface: the rejected surface size, set only for SurfaceMismatch.
@@ -101,8 +105,9 @@ void ReportLastFrameCacheUnavailable(long result) noexcept;
 void ReportSwapChainUnassigned(bool hadWorker) noexcept;
 void ReportSharedTexturesRebuilt(std::uint64_t generation, std::uint32_t width, std::uint32_t height) noexcept;
 void ReportFramePipeError(const wchar_t* operation, unsigned long error) noexcept;
-void ReportFramePipeClientAttached(std::uint64_t generation, std::uint32_t width, std::uint32_t height) noexcept;
-void ReportFramePipeSessionEnded(std::uint64_t generation) noexcept;
+void ReportFramePipeClientAttached(std::string_view instance, std::uint64_t generation, std::uint32_t width,
+                                   std::uint32_t height) noexcept;
+void ReportFramePipeSessionEnded(std::string_view instance, std::uint64_t generation) noexcept;
 void ReportModePropertyError(const wchar_t* side, const wchar_t* problem, long status) noexcept;
 void ReportModeUnsupported(unsigned long width, unsigned long height, long status) noexcept;
 void ReportCommitAccepted(unsigned path, ModeSize mode) noexcept;
