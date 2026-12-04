@@ -29,7 +29,9 @@ Which interface to use:
 - **C++, statically linked:** the `lumaidd::client` library. It is built with
   the static C runtime (`/MT`, `/MTd` for Debug) and C++20, and has no ABI
   guarantee between versions. With CMake you can also add this repository as a
-  subdirectory and link the `lumaidd_client` target.
+  subdirectory and link the `lumaidd_client` target; it then uses the C
+  runtime of the host project. The `.lib` files in the SDK package are always
+  `/MT`, `/MTd`, so a project linking them must use the static C runtime too.
 
 ## Typical architecture
 

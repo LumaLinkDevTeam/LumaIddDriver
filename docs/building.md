@@ -57,6 +57,20 @@ The executables and `lumaidd.dll` are placed together in
 layout described in [sdk.md](sdk.md). Everything is built with the static C
 runtime, so no Visual C++ redistributable is needed.
 
+CMake options (`-D<option>=ON|OFF`). Each defaults to `ON` when this
+repository is built on its own and to `OFF` when it is added to another project
+with `add_subdirectory`:
+
+| Option | Effect |
+|--------|--------|
+| `LUMAIDD_STATIC_CRT` | Build with the static C runtime (`/MT`, `/MTd`). When `OFF`, the host project's runtime setting applies. |
+| `LUMAIDD_BUILD_DLL` | Build `lumaidd.dll`. `lumaidd_client` and `lumaidd_protocol` are always built. |
+| `LUMAIDD_BUILD_TOOLS` | Build `lumaidd-device` and `frame-capture`. Requires `LUMAIDD_BUILD_DLL`. |
+| `LUMAIDD_INSTALL` | Generate the `install()` rules of the SDK libraries and headers. |
+
+As a subdirectory, the output directories (`bin\`, `lib\`) are also left to the
+host project.
+
 ## Versioning
 
 The version is set in these places, which must match:
