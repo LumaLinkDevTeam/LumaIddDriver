@@ -24,6 +24,10 @@ jobs:
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
+        with:
+          # The WDK NuGet package ships x64 and ARM64 tools only (stampinf,
+          # inf2cat, ...), so MSBuild must run as x64.
+          msbuild-architecture: x64
 
       - name: Restore WDK and Windows SDK (NuGet)
         run: msbuild LumaIddDriver.sln -t:restore -p:RestorePackagesConfig=true -nologo

@@ -17,7 +17,10 @@ them.
 
 ## Build
 
-From a Visual Studio Developer Command Prompt (x64) at the repository root:
+From an **x64 Native Tools Command Prompt for VS 2026** at the repository
+root. MSBuild must be the 64-bit one (`MSBuild\Current\Bin\amd64\MSBuild.exe`):
+the WDK NuGet package has no x86 tools, so a 32-bit MSBuild fails with
+`TRK0005: Failed to locate: "stampinf.exe"`.
 
 ```
 msbuild LumaIddDriver.sln -t:restore -p:RestorePackagesConfig=true
