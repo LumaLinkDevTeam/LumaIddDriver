@@ -1,0 +1,11 @@
+# Build output
+/build/
+/driver/x64/
+
+# NuGet packages (WDK / Windows SDK), restored from driver/packages.config
+/packages/
+
+# Visual Studio
+.vs/
+*.user
+*.aps

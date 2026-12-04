@@ -1,0 +1,76 @@
+; Copyright (c) Microsoft Corporation
+; Copyright (c) 2026 LumaLinkDevTeam
+; Adapted from the Indirect Display Driver Sample. SPDX-License-Identifier: MS-PL
+
+[Version]
+PnpLockDown=1
+Signature="$Windows NT$"
+Class=Display
+ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
+ClassVer=2.0
+Provider=%ManufacturerName%
+CatalogFile=LumaIddDriver.cat
+DriverVer=12/04/2026,0.1.0.0
+
+; Windows 10 version 2004 (build 19041, IddCx 1.5, UMDF 2.31) and later, x64 only.
+[Manufacturer]
+%ManufacturerName%=LumaIddDriver,NTamd64.10.0...19041
+
+[LumaIddDriver.NTamd64.10.0...19041]
+%DeviceName%=LumaIddDriver_Install,LumaIddDriver\VirtualDisplay
+
+[SourceDisksFiles]
+LumaIddDriver.dll=1
+
+[SourceDisksNames]
+1=%DiskName%
+
+[LumaIddDriver_Install.NT]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT
+CopyFiles=UMDriverCopy
+AddReg=LumaIddDriver_EventLog_AddReg
+
+; Application log source "LumaIddDriver". EventCreate.exe's message table
+; shows insertion string %1 (one complete sentence) for event IDs 1-1000.
+[LumaIddDriver_EventLog_AddReg]
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\LumaIddDriver","EventMessageFile",%REG_EXPAND_SZ%,"%%SystemRoot%%\System32\EventCreate.exe"
+HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\LumaIddDriver","TypesSupported",%REG_DWORD%,7
+
+[LumaIddDriver_Install.NT.hw]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.HW
+AddReg=LumaIddDriver_HardwareSettings
+
+[LumaIddDriver_HardwareSettings]
+HKR,,"UpperFilters",%REG_MULTI_SZ%,"IndirectKmd"
+HKR,"WUDF","DeviceGroupId",%REG_SZ%,"LumaIddDriver.VirtualDisplay.UMDF"
+
+[LumaIddDriver_Install.NT.Services]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.Services
+
+[LumaIddDriver_Install.NT.Wdf]
+UmdfService=LumaIddDriver,LumaIddDriver_UMDF
+UmdfServiceOrder=LumaIddDriver
+UmdfKernelModeClientPolicy=AllowKernelModeClients
+
+[LumaIddDriver_UMDF]
+UmdfLibraryVersion=$UMDFVERSION$
+ServiceBinary=%13%\LumaIddDriver.dll
+UmdfExtensions=IddCx0102
+
+[DestinationDirs]
+UMDriverCopy=13
+
+[UMDriverCopy]
+LumaIddDriver.dll
+
+[Strings]
+ManufacturerName="LumaLinkDevTeam"
+DiskName="LumaIddDriver Installation Disk"
+DeviceName="LumaIddDriver Virtual Display"
+REG_MULTI_SZ=0x00010000
+REG_SZ=0x00000000
+REG_EXPAND_SZ=0x00020000
+REG_DWORD=0x00010001

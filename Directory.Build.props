@@ -1,0 +1,13 @@
+<Project>
+  <!-- The WDK and Windows SDK come from NuGet (driver/packages.config), restored
+       into packages\ with:
+         msbuild LumaIddDriver.sln -t:restore -p:RestorePackagesConfig=true
+       Without a restore, an installed WDK/SDK of the same version is used. -->
+  <PropertyGroup>
+    <LumaIddWdkVersion>10.0.26100.6584</LumaIddWdkVersion>
+    <LumaIddPackages>$(MSBuildThisFileDirectory)packages\</LumaIddPackages>
+  </PropertyGroup>
+  <Import Project="$(LumaIddPackages)Microsoft.Windows.WDK.x64.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.WDK.x64.props" Condition="Exists('$(LumaIddPackages)Microsoft.Windows.WDK.x64.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.WDK.x64.props') and '$(Platform)' == 'x64'" />
+  <Import Project="$(LumaIddPackages)Microsoft.Windows.SDK.CPP.x64.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.SDK.cpp.x64.props" Condition="Exists('$(LumaIddPackages)Microsoft.Windows.SDK.CPP.x64.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.SDK.cpp.x64.props') and '$(Platform)' == 'x64'" />
+  <Import Project="$(LumaIddPackages)Microsoft.Windows.SDK.CPP.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.SDK.cpp.props" Condition="Exists('$(LumaIddPackages)Microsoft.Windows.SDK.CPP.$(LumaIddWdkVersion)\build\native\Microsoft.Windows.SDK.cpp.props')" />
+</Project>
