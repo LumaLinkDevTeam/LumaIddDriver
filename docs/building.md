@@ -67,6 +67,7 @@ with `add_subdirectory`:
 | `LUMAIDD_BUILD_DLL` | Build `lumaidd.dll`. `lumaidd_client` and `lumaidd_protocol` are always built. |
 | `LUMAIDD_BUILD_TOOLS` | Build `lumaidd-device` and `frame-capture`. Requires `LUMAIDD_BUILD_DLL`. |
 | `LUMAIDD_INSTALL` | Generate the `install()` rules of the SDK libraries and headers. |
+| `LUMAIDD_BUILD_TESTS` | Build the unit tests in `tests\` (run them with `ctest --test-dir build\sdk -C Release`). |
 
 As a subdirectory, the output directories (`bin\`, `lib\`) are also left to the
 host project.

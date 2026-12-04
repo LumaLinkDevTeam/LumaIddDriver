@@ -165,7 +165,7 @@ struct FrameReceiverDiagnostics {
     std::uint64_t lastMapPolls{};
 };
 
-namespace detail { class TextureBackend; }
+namespace detail { class TextureBackend; struct FrameReceiverTestAccess; }
 
 // Opens the shared textures of each generation and copies every frame into a
 // CPU image or a GPU texture. Supports B8G8R8A8_UNORM frames only. Single
@@ -191,6 +191,7 @@ public:
     FrameReceiverDiagnostics Diagnostics() const noexcept { return m_diagnostics; }
 
 private:
+    friend struct detail::FrameReceiverTestAccess; // Tests only: injects a fake TextureBackend.
     ResourceResult Fail(TextureStep, ResourceResult, std::uint32_t slot = protocol::kSharedTextureSlotCount) noexcept;
     ResourceResult Abort(ResourceResult) noexcept;
     void UnmapImage() noexcept;

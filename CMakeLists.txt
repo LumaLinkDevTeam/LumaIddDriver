@@ -19,6 +19,7 @@ option(LUMAIDD_STATIC_CRT "Build with the static C runtime" ${PROJECT_IS_TOP_LEV
 option(LUMAIDD_BUILD_DLL "Build lumaidd.dll" ${PROJECT_IS_TOP_LEVEL})
 option(LUMAIDD_BUILD_TOOLS "Build lumaidd-device and the samples" ${PROJECT_IS_TOP_LEVEL})
 option(LUMAIDD_INSTALL "Generate install rules for the SDK package" ${PROJECT_IS_TOP_LEVEL})
+option(LUMAIDD_BUILD_TESTS "Build the unit tests" ${PROJECT_IS_TOP_LEVEL})
 
 if(LUMAIDD_BUILD_TOOLS AND NOT LUMAIDD_BUILD_DLL)
     message(FATAL_ERROR "LUMAIDD_BUILD_TOOLS requires LUMAIDD_BUILD_DLL.")
@@ -50,4 +51,9 @@ add_subdirectory(sdk)
 if(LUMAIDD_BUILD_TOOLS)
     add_subdirectory(tools/lumaidd-device)
     add_subdirectory(samples/frame-capture)
+endif()
+
+if(LUMAIDD_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
 endif()

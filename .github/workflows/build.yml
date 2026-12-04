@@ -39,6 +39,7 @@ jobs:
         run: |
           cmake -S . -B build/sdk -A x64
           cmake --build build/sdk --config ${{ matrix.configuration }}
+          ctest --test-dir build/sdk -C ${{ matrix.configuration }} --output-on-failure
           cmake --install build/sdk --config ${{ matrix.configuration }} --prefix build/package/sdk
 
       - name: Upload SDK (unsigned)
