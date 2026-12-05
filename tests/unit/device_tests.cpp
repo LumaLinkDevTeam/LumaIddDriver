@@ -46,8 +46,12 @@ bool DocumentedMonitorName(std::string_view name)
 
 bool DocumentedValid(const VirtualDisplayConfig& config)
 {
+    // Physical size: both 0 (default) or both 1..4095 mm.
+    const bool physical = (config.physicalWidthMm == 0 && config.physicalHeightMm == 0) ||
+        (config.physicalWidthMm >= 1 && config.physicalWidthMm <= 4095 && config.physicalHeightMm >= 1 &&
+         config.physicalHeightMm <= 4095);
     return DocumentedInstanceName(config.instanceName) && DocumentedMonitorName(config.monitorName) &&
-        config.width >= 1 && config.width <= 16384 && config.height >= 1 && config.height <= 16384;
+        config.width >= 1 && config.width <= 16384 && config.height >= 1 && config.height <= 16384 && physical;
 }
 
 VirtualDisplayConfig Valid()
@@ -124,6 +128,22 @@ int TestInvalidSizes()
     return 0;
 }
 
+int TestInvalidPhysicalSizes()
+{
+    struct Size {
+        std::uint32_t width, height;
+    };
+    // One side only, a side above 4095 mm, or an overflowing value.
+    constexpr Size sizes[]{{597, 0}, {0, 336}, {4096, 336}, {597, 4096}, {4096, 4096}, {0xffffffffu, 336}};
+    for (const auto& s : sizes) {
+        auto config = Valid();
+        config.physicalWidthMm = s.width;
+        config.physicalHeightMm = s.height;
+        LUMAIDD_TEST_ASSERT(ExpectRejected(config) == 0);
+    }
+    return 0;
+}
+
 int TestRemoveRejectsInvalidNames()
 {
     const std::wstring tooLong(33, L'z');
@@ -177,6 +197,7 @@ int main()
     LUMAIDD_TEST_ASSERT(TestInvalidInstanceNames() == 0);
     LUMAIDD_TEST_ASSERT(TestInvalidMonitorNames() == 0);
     LUMAIDD_TEST_ASSERT(TestInvalidSizes() == 0);
+    LUMAIDD_TEST_ASSERT(TestInvalidPhysicalSizes() == 0);
     LUMAIDD_TEST_ASSERT(TestRemoveRejectsInvalidNames() == 0);
     LUMAIDD_TEST_ASSERT(TestInstanceId() == 0);
     return 0;

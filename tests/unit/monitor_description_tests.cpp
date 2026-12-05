@@ -238,13 +238,118 @@ int TestLargeModesUseDisplayId()
             LUMAIDD_TEST_ASSERT(d.kind == DescriptionKind::Edid && d.size == driver::kEdidBytes);
             continue;
         }
-        // DisplayID first, then the EDID, which carries the 1024x768 legacy timing.
+        // DisplayID first, then the EDID. Its legacy timing is the mode at a
+        // lower refresh rate, scaled down (keeping the aspect ratio) if a side
+        // exceeds 4095 pixels.
         LUMAIDD_TEST_ASSERT(d.kind == DescriptionKind::DisplayIdAndEdid && d.size > driver::kEdidBytes);
         LUMAIDD_TEST_ASSERT(d.size <= driver::kMaxDescriptionBytes && d.bytes[0] == 0x20);
-        LUMAIDD_TEST_ASSERT(driver::ParseMonitorDescription(DescriptionKind::Edid, Edid(d)) == (ModeSize{1024, 768}));
+        const ModeSize legacy = driver::ParseMonitorDescription(DescriptionKind::Edid, Edid(d));
+        LUMAIDD_TEST_ASSERT(legacy.IsSet() && legacy.width <= 4095 && legacy.height <= 4095);
+        const std::uint32_t longest = c.mode.width > c.mode.height ? c.mode.width : c.mode.height;
+        if (longest <= 4095) {
+            LUMAIDD_TEST_ASSERT(legacy == c.mode);
+        } else {
+            LUMAIDD_TEST_ASSERT((legacy.width == 4095) == (c.mode.width == longest));
+            LUMAIDD_TEST_ASSERT((legacy.height == 4095) == (c.mode.height == longest));
+            // Each scaled side is rounded, or 1 if it would round to 0.
+            const std::int64_t cross = std::int64_t{legacy.width} * c.mode.height -
+                std::int64_t{legacy.height} * c.mode.width;
+            LUMAIDD_TEST_ASSERT((cross < 0 ? -cross : cross) <= std::int64_t{longest});
+        }
+        // Pixel clock within the EDID limit, refresh rate between 1 and 60 Hz.
+        const std::uint8_t* t = Edid(d).data() + 54;
+        const std::uint64_t clockHz = (t[0] | (std::uint64_t{t[1]} << 8)) * 10000;
+        const std::uint64_t hTotal = legacy.width + (t[3] | (std::uint32_t(t[4] & 0xf) << 8));
+        const std::uint64_t vTotal = legacy.height + (t[6] | (std::uint32_t(t[7] & 0xf) << 8));
+        LUMAIDD_TEST_ASSERT(clockHz <= 655350000 && clockHz >= hTotal * vTotal);
+        LUMAIDD_TEST_ASSERT(clockHz < hTotal * vTotal * protocol::kRefreshHz + 10000);
         // The DisplayID alone is not an EDID description.
         LUMAIDD_TEST_ASSERT(driver::ParseMonitorDescription(DescriptionKind::Edid, Bytes(d)) == ModeSize{});
     }
+    return 0;
+}
+
+// Image size of the EDID base block (cm) and of its preferred timing (mm).
+struct EdidSize {
+    unsigned widthCm, heightCm, widthMm, heightMm;
+};
+
+EdidSize EdidImageSize(std::span<const std::uint8_t> e)
+{
+    const std::uint8_t* t = e.data() + 54;
+    return {e[21], e[22], t[12] | (unsigned(t[14] >> 4) << 8), t[13] | (unsigned(t[14] & 0xf) << 8)};
+}
+
+// Payload of the first DisplayID data block with the tag, or empty.
+std::span<const std::uint8_t> DisplayIdBlock(const MonitorDescription& d, std::uint8_t tag)
+{
+    const std::size_t end = 4 + std::size_t{d.bytes[1]};
+    for (std::size_t n = 4; n + 3 <= end;) {
+        const std::size_t length = d.bytes[n + 2];
+        if (d.bytes[n] == tag) return {d.bytes.data() + n + 3, length};
+        n += 3 + length;
+    }
+    return {};
+}
+
+unsigned Le16(const std::uint8_t* p)
+{
+    return p[0] | (unsigned{p[1]} << 8);
+}
+
+int TestPhysicalSize()
+{
+    using driver::PhysicalSize;
+    // Default: a 96 DPI panel, in whole millimeters.
+    const PhysicalSize hd = driver::DefaultPhysicalSize({1920, 1080});
+    LUMAIDD_TEST_ASSERT(hd.widthMm == 508 && hd.heightMm == 286);
+    MonitorDescription d;
+    LUMAIDD_TEST_ASSERT(Build({1920, 1080}, d));
+    EdidSize size = EdidImageSize(Edid(d));
+    LUMAIDD_TEST_ASSERT(size.widthCm == 51 && size.heightCm == 29 && size.widthMm == 508 && size.heightMm == 286);
+
+    // A given size is written as is (cm rounded) and does not change the mode.
+    LUMAIDD_TEST_ASSERT(driver::BuildMonitorDescription({3840, 2160}, {597, 336}, "LumaIdd", kSerial, d));
+    LUMAIDD_TEST_ASSERT(d.kind == DescriptionKind::Edid && Parse(d) == (ModeSize{3840, 2160}));
+    size = EdidImageSize(Edid(d));
+    LUMAIDD_TEST_ASSERT(size.widthCm == 60 && size.heightCm == 34 && size.widthMm == 597 && size.heightMm == 336);
+
+    // DisplayID path: the Display Parameters block (0x21) carries the size in
+    // 0.1 mm and the native pixel format; the trailing EDID the same size.
+    LUMAIDD_TEST_ASSERT(driver::BuildMonitorDescription({7680, 4320}, {1000, 563}, "LumaIdd", kSerial, d));
+    LUMAIDD_TEST_ASSERT(d.kind == DescriptionKind::DisplayIdAndEdid && Parse(d) == (ModeSize{7680, 4320}));
+    auto parameters = DisplayIdBlock(d, 0x21);
+    LUMAIDD_TEST_ASSERT(parameters.size() == 29);
+    LUMAIDD_TEST_ASSERT(Le16(&parameters[0]) == 10000 && Le16(&parameters[2]) == 5630);
+    LUMAIDD_TEST_ASSERT(Le16(&parameters[4]) == 7680 && Le16(&parameters[6]) == 4320);
+    size = EdidImageSize(Edid(d));
+    LUMAIDD_TEST_ASSERT(size.widthCm == 100 && size.heightCm == 56 && size.widthMm == 1000 && size.heightMm == 563);
+
+    // Defaults beyond the EDID fields: the EDID clamps (255 cm, 4095 mm), the
+    // DisplayID block keeps the full size.
+    const PhysicalSize huge = driver::DefaultPhysicalSize({16384, 16384});
+    LUMAIDD_TEST_ASSERT(huge.widthMm == 4335 && huge.heightMm == 4335);
+    // A 1-pixel side still gets a valid (non-zero) size.
+    const PhysicalSize thin = driver::DefaultPhysicalSize({16384, 1});
+    LUMAIDD_TEST_ASSERT(thin.widthMm == 4335 && thin.heightMm == 1);
+    LUMAIDD_TEST_ASSERT(Build({16384, 16384}, d));
+    parameters = DisplayIdBlock(d, 0x21);
+    LUMAIDD_TEST_ASSERT(parameters.size() == 29 && Le16(&parameters[0]) == 43350 && Le16(&parameters[2]) == 43350);
+    size = EdidImageSize(Edid(d));
+    LUMAIDD_TEST_ASSERT(size.widthCm == 255 && size.heightCm == 255 && size.widthMm == 4095 && size.heightMm == 4095);
+
+    // A zero side is rejected and leaves an empty description.
+    for (const PhysicalSize bad : {PhysicalSize{0, 336}, PhysicalSize{597, 0}, PhysicalSize{}}) {
+        d.size = 9;
+        LUMAIDD_TEST_ASSERT(!driver::BuildMonitorDescription({1920, 1080}, bad, "LumaIdd", kSerial, d));
+        LUMAIDD_TEST_ASSERT(d.size == 0);
+    }
+
+    // The creation-property range: both sides 1..4095 mm.
+    static_assert(protocol::kMaxPhysicalSideMm == 4095);
+    static_assert(protocol::IsValidPhysicalSize(1, 1) && protocol::IsValidPhysicalSize(4095, 4095));
+    static_assert(!protocol::IsValidPhysicalSize(0, 336) && !protocol::IsValidPhysicalSize(597, 0));
+    static_assert(!protocol::IsValidPhysicalSize(4096, 336) && !protocol::IsValidPhysicalSize(597, 4096));
     return 0;
 }
 
@@ -311,6 +416,7 @@ int main()
     LUMAIDD_TEST_ASSERT(TestSerialNumber() == 0);
     LUMAIDD_TEST_ASSERT(TestCommonSizesUseEdidOnly() == 0);
     LUMAIDD_TEST_ASSERT(TestLargeModesUseDisplayId() == 0);
+    LUMAIDD_TEST_ASSERT(TestPhysicalSize() == 0);
     LUMAIDD_TEST_ASSERT(TestBoundarySizes() == 0);
     LUMAIDD_TEST_ASSERT(TestParserRejectsMalformedInput() == 0);
     return 0;

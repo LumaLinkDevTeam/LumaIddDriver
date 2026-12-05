@@ -107,6 +107,20 @@ int TestDeviceCreateArguments()
         LUMAIDD_TEST_ASSERT(error.struct_size == sizeof(error) && error.hresult == E_INVALIDARG && error.win32 == 0);
     }
 
+    // Otherwise valid configurations with an invalid physical size.
+    const std::uint32_t physical[][2]{{597, 0}, {0, 336}, {4096, 336}, {597, 4096}};
+    for (const auto& p : physical) {
+        lumaidd_device_config bad = config;
+        bad.width = 1920;
+        bad.physical_width_mm = p[0];
+        bad.physical_height_mm = p[1];
+        lumaidd_error error{};
+        error.struct_size = sizeof(error);
+        device = reinterpret_cast<lumaidd_device*>(std::uintptr_t{1});
+        LUMAIDD_TEST_ASSERT(lumaidd_device_create(&bad, &device, &error) == LUMAIDD_E_INVALID_ARGUMENT);
+        LUMAIDD_TEST_ASSERT(device == nullptr && error.hresult == E_INVALIDARG);
+    }
+
     LUMAIDD_TEST_ASSERT(lumaidd_device_get_instance_id(nullptr, nullptr, 0, nullptr) == LUMAIDD_E_INVALID_ARGUMENT);
     lumaidd_device_close(nullptr);
 
