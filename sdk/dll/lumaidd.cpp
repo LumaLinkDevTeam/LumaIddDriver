@@ -200,6 +200,8 @@ LUMAIDD_API lumaidd_status lumaidd_device_create(const lumaidd_device_config* co
     settings.width = in.width;
     settings.height = in.height;
     settings.monitorName = in.monitor_name ? std::string_view{in.monitor_name} : std::string_view{};
+    settings.physicalWidthMm = in.physical_width_mm;
+    settings.physicalHeightMm = in.physical_height_mm;
     settings.persistent = (in.flags & LUMAIDD_DEVICE_PERSISTENT) != 0;
     if (in.timeout_ms != 0) settings.timeout = std::chrono::milliseconds{in.timeout_ms};
     auto handle = std::unique_ptr<lumaidd_device>(new (std::nothrow) lumaidd_device);

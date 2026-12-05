@@ -169,8 +169,10 @@ DeviceResult VirtualDisplay::Create(const VirtualDisplayConfig& config, std::uni
     const std::wstring_view instanceName = NameOrDefault(config.instanceName);
     const std::string_view monitorName =
         config.monitorName.empty() ? std::string_view{protocol::kDefaultMonitorName} : config.monitorName;
+    const bool hasPhysicalSize = config.physicalWidthMm != 0 || config.physicalHeightMm != 0;
     if (!protocol::IsValidInstanceName(instanceName) || !protocol::IsValidModeSize(config.width, config.height) ||
-        !protocol::IsValidMonitorName(monitorName)) {
+        !protocol::IsValidMonitorName(monitorName) ||
+        (hasPhysicalSize && !protocol::IsValidPhysicalSize(config.physicalWidthMm, config.physicalHeightMm))) {
         return {DeviceStatus::InvalidArgument, E_INVALIDARG};
     }
 
@@ -179,16 +181,23 @@ DeviceResult VirtualDisplay::Create(const VirtualDisplayConfig& config, std::uni
     wchar_t name[protocol::kMaxMonitorNameChars + 1]{};
     for (std::size_t i = 0; i < monitorName.size(); ++i) name[i] = static_cast<wchar_t>(monitorName[i]);
     const auto nameBytes = static_cast<ULONG>((monitorName.size() + 1) * sizeof(wchar_t));
+    ULONG physicalWidth = config.physicalWidthMm;
+    ULONG physicalHeight = config.physicalHeightMm;
     DEVPROPERTY properties[]{
         Property(PropertyKey(protocol::kModeWidthPid), DEVPROP_TYPE_UINT32, &width, sizeof(width)),
         Property(PropertyKey(protocol::kModeHeightPid), DEVPROP_TYPE_UINT32, &height, sizeof(height)),
         Property(PropertyKey(protocol::kMonitorNamePid), DEVPROP_TYPE_STRING, name, nameBytes),
+        Property(PropertyKey(protocol::kPhysicalWidthPid), DEVPROP_TYPE_UINT32, &physicalWidth, sizeof(physicalWidth)),
+        Property(PropertyKey(protocol::kPhysicalHeightPid), DEVPROP_TYPE_UINT32, &physicalHeight,
+                 sizeof(physicalHeight)),
     };
+    // Without a physical size the driver reports a 96 DPI panel.
+    const ULONG propertyCount = static_cast<ULONG>(std::size(properties)) - (hasPhysicalSize ? 0 : 2);
 
     auto created = std::unique_ptr<VirtualDisplay>(new (std::nothrow) VirtualDisplay);
     if (!created) return {DeviceStatus::SystemError, E_OUTOFMEMORY};
     HSWDEVICE device = nullptr;
-    const DeviceResult result = CreateDevice(instanceName, properties, static_cast<ULONG>(std::size(properties)),
+    const DeviceResult result = CreateDevice(instanceName, properties, propertyCount,
         config.timeout, device, created->m_instanceId);
     if (result.status != DeviceStatus::Ok) return result;
     created->m_handle = device;

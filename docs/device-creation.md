@@ -30,6 +30,8 @@ the same time.
 
   Without `--persistent`, the display exists until you press Ctrl+C. With
   `--persistent` it stays until `lumaidd-device remove --name Studio`.
+  `--physical-size 597x336` sets the physical size in millimeters (see
+  [Scaling](#scaling)).
 
 - **lumaidd.dll:** `lumaidd_device_create`, `lumaidd_device_close` and
   `lumaidd_device_remove`; see [sdk.md](sdk.md).
@@ -62,12 +64,16 @@ and `DEVPROP_STORE_SYSTEM`:
 | Width in pixels | 2 | `DEVPROP_TYPE_UINT32` | yes |
 | Height in pixels | 3 | `DEVPROP_TYPE_UINT32` | yes |
 | Monitor name | 4 | `DEVPROP_TYPE_STRING` | no |
+| Physical width in millimeters | 5 | `DEVPROP_TYPE_UINT32` | no (with pid 6) |
+| Physical height in millimeters | 6 | `DEVPROP_TYPE_UINT32` | no (with pid 5) |
 
 - Each side must be between 1 and 16384 pixels.
 - The monitor has exactly one mode: width × height at 60 Hz. Windows may still
   rotate the desktop on it.
 - The monitor name is what Windows display settings show. It must be
   printable ASCII, at most 13 characters; the default is `LumaIdd`.
+- The physical size is set with both properties or neither; each side must be
+  between 1 and 4095 mm. See [Scaling](#scaling).
 - A missing, malformed or unsupported value fails the device start; no mode is
   exposed and the reason is written to the Event Log.
 - To change the resolution, remove the device and create it again.
@@ -82,7 +88,31 @@ The driver describes the monitor to Windows with a generated EDID (manufacturer
 ID `LID`, product code 1, a serial number derived from the device instance ID,
 and the monitor name). Modes that an EDID timing cannot describe (a side above
 4095 pixels, or a pixel clock above 655.35 MHz) are described with a DisplayID
-2.0 section followed by the EDID.
+2.0 section followed by the EDID. That EDID carries the same mode at a lower
+refresh rate, scaled down if a side exceeds 4095 pixels, for software that
+reads only the EDID.
+
+## Scaling
+
+Windows recommends a scaling factor for each display from its resolution and
+the physical size in the monitor description, the same way it does for a
+physical monitor. Pass the physical size of the screen that finally shows the
+frames (for example the client device of a streaming application), and
+Windows recommends the scaling a monitor of that size would get. Examples
+measured on Windows 11 with 3840 × 2160:
+
+| Physical size | Recommended scaling |
+|---------------|--------------------:|
+| 344 × 194 mm (15.6") | 300% |
+| 597 × 336 mm (27") | 150% |
+| 1000 × 563 mm (45") | 300% |
+
+Without a physical size, the driver reports the size of a 96 DPI panel. For
+typical monitor resolutions this gives 100%. For high resolutions the panel
+becomes large (3840 × 2160 at 96 DPI is 46"), and Windows treats displays
+above about 32" (diagonal) like a TV viewed from a distance and recommends
+more (300% in this case). Users can still change the scaling in the display
+settings; Windows remembers it per monitor.
 
 ## Lifetime
 

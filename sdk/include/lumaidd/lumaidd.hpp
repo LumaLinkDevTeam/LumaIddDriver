@@ -31,6 +31,8 @@ public:
         std::wstring_view instanceName; // Empty: "VirtualDisplay".
         uint32_t width = 0, height = 0;
         std::string_view monitorName;   // Empty: "LumaIdd".
+        // Physical image size in millimeters; both 0: a 96 DPI panel.
+        uint32_t physicalWidthMm = 0, physicalHeightMm = 0;
         bool persistent = false;
         uint32_t timeoutMs = 0;         // 0: 10 seconds.
     };
@@ -48,6 +50,8 @@ public:
         config.monitor_name = monitorName.c_str();
         config.flags = options.persistent ? LUMAIDD_DEVICE_PERSISTENT : 0u;
         config.timeout_ms = options.timeoutMs;
+        config.physical_width_mm = options.physicalWidthMm;
+        config.physical_height_mm = options.physicalHeightMm;
         lumaidd_device* raw = nullptr;
         const lumaidd_status status = lumaidd_device_create(&config, &raw, error);
         device.m_handle.reset(raw);

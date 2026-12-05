@@ -31,10 +31,12 @@ void Usage()
     std::fwprintf(stderr,
         L"Usage:\n"
         L"  lumaidd-device create --width W --height H [--name NAME] [--monitor-name TEXT]\n"
-        L"                        [--persistent] [--apply-mode]\n"
+        L"                        [--physical-size WMMxHMM] [--persistent] [--apply-mode]\n"
         L"      Creates a virtual display. Without --persistent the display exists until\n"
         L"      Ctrl+C; with it the command returns and the display stays until 'remove'.\n"
         L"      --apply-mode makes sure the display is active with exactly W x H.\n"
+        L"      --physical-size sets the image size in millimeters (each 1..4095), from\n"
+        L"      which Windows recommends the scaling; default: a 96 DPI panel.\n"
         L"  lumaidd-device remove [--name NAME]\n"
         L"  lumaidd-device find [--name NAME]\n"
         L"  lumaidd-device rotate --width W --height H --degrees 0|90|180|270 [--name NAME]\n"
@@ -48,6 +50,7 @@ struct Options {
     std::wstring name;
     std::string monitorName;
     uint32_t width = 0, height = 0, degrees = 0;
+    uint32_t physicalWidthMm = 0, physicalHeightMm = 0;
     bool hasDegrees = false, persistent = false, applyMode = false;
 };
 
@@ -89,6 +92,18 @@ bool Parse(int argc, wchar_t** argv, Options& options)
                 options.monitorName.push_back(static_cast<char>(*p));
             }
             ++i;
+        } else if (arg == L"--physical-size") {
+            if (!value) return false;
+            const std::wstring_view size = value;
+            const auto x = size.find(L'x');
+            if (x == std::wstring_view::npos) return false;
+            const std::wstring width(size.substr(0, x));
+            const std::wstring height(size.substr(x + 1));
+            if (!ParseNumber(width.c_str(), options.physicalWidthMm) ||
+                !ParseNumber(height.c_str(), options.physicalHeightMm)) {
+                return false;
+            }
+            ++i;
         } else if (arg == L"--persistent") {
             options.persistent = true;
         } else if (arg == L"--apply-mode") {
@@ -128,6 +143,8 @@ int Create(const Options& options)
     settings.width = options.width;
     settings.height = options.height;
     settings.monitorName = options.monitorName;
+    settings.physicalWidthMm = options.physicalWidthMm;
+    settings.physicalHeightMm = options.physicalHeightMm;
     settings.persistent = options.persistent;
     lumaidd_status status = lumaidd::Device::Create(settings, device, &error);
     if (!lumaidd::Succeeded(status)) return Fail(L"Creating the virtual display", status, error);

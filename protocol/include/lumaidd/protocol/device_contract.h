@@ -50,6 +50,18 @@ constexpr bool IsValidMonitorName(std::basic_string_view<Char> name) noexcept
     return true;
 }
 
+// Physical image size in millimeters, from which Windows derives the DPI and
+// the recommended scaling. Optional: both sides or neither, each 1..4095 (the
+// EDID limit). Without it the size of a 96 DPI panel is reported: 100% for
+// typical monitor sizes, but Windows treats a large panel (high resolutions,
+// above about 32 inches diagonal) like a TV and recommends more.
+inline constexpr std::uint32_t kMaxPhysicalSideMm = 4095;
+
+constexpr bool IsValidPhysicalSize(std::uint32_t widthMm, std::uint32_t heightMm) noexcept
+{
+    return widthMm >= 1 && widthMm <= kMaxPhysicalSideMm && heightMm >= 1 && heightMm <= kMaxPhysicalSideMm;
+}
+
 // Device property set {E762BF3E-8AC4-4512-A1FA-0724388D50F6}, stored with
 // DEVPROP_STORE_SYSTEM at device creation.
 struct PropertySetId {
@@ -63,5 +75,7 @@ inline constexpr PropertySetId kPropertySet{
 inline constexpr std::uint32_t kModeWidthPid = 2;   // DEVPROP_TYPE_UINT32, required
 inline constexpr std::uint32_t kModeHeightPid = 3;  // DEVPROP_TYPE_UINT32, required
 inline constexpr std::uint32_t kMonitorNamePid = 4; // DEVPROP_TYPE_STRING, optional
+inline constexpr std::uint32_t kPhysicalWidthPid = 5;  // DEVPROP_TYPE_UINT32 (mm), optional with pid 6
+inline constexpr std::uint32_t kPhysicalHeightPid = 6; // DEVPROP_TYPE_UINT32 (mm), optional with pid 5
 
 } // namespace lumaidd::protocol

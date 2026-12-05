@@ -102,6 +102,11 @@ typedef struct lumaidd_device_config {
     const char* monitor_name;
     uint32_t flags;      /* LUMAIDD_DEVICE_* */
     uint32_t timeout_ms; /* 0 uses 10000. */
+    /* Physical image size in millimeters, each 1..4095. Windows derives the
+     * DPI and the recommended scaling from it. Both 0 uses the size of a 96
+     * DPI panel; see docs/device-creation.md. */
+    uint32_t physical_width_mm;
+    uint32_t physical_height_mm;
 } lumaidd_device_config;
 
 LUMAIDD_API lumaidd_status lumaidd_device_create(const lumaidd_device_config* config, lumaidd_device** device,

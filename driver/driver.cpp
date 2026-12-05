@@ -443,6 +443,8 @@ private:
     NTSTATUS ReadModeSide(const DEVPROPKEY& key, const wchar_t* side, ULONG& value);
     NTSTATUS ReadModeSize();
     NTSTATUS ReadMonitorName();
+    NTSTATUS ReadPhysicalSide(const DEVPROPKEY& key, const wchar_t* side, ULONG& value, bool& present);
+    NTSTATUS ReadPhysicalSize();
     NTSTATUS ReadCreationProperties();
     NTSTATUS InitAdapter();
     NTSTATUS ArriveMonitor();
@@ -463,6 +465,7 @@ private:
     std::size_t m_instanceLength = 0;
     protocol::ipc::InstanceId m_instance{};
     char m_monitorName[protocol::kMaxMonitorNameChars + 1]{};
+    PhysicalSize m_physical{};
     bool m_powered = false;
 };
 
@@ -539,11 +542,61 @@ NTSTATUS DeviceContext::ReadMonitorName()
     return STATUS_SUCCESS;
 }
 
+NTSTATUS DeviceContext::ReadPhysicalSide(const DEVPROPKEY& key, const wchar_t* side, ULONG& value, bool& present)
+{
+    WDF_DEVICE_PROPERTY_DATA property;
+    WDF_DEVICE_PROPERTY_DATA_INIT(&property, &key);
+    value = 0;
+    present = false;
+    ULONG size = 0;
+    DEVPROPTYPE type = DEVPROP_TYPE_EMPTY;
+    const NTSTATUS status = WdfDeviceQueryPropertyEx(m_device, &property, sizeof(value), &value, &size, &type);
+    // UMDF reports a property that was never set as HRESULT ERROR_FILE_NOT_FOUND.
+    if (status == STATUS_OBJECT_NAME_NOT_FOUND || status == STATUS_NOT_FOUND ||
+        status == static_cast<NTSTATUS>(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND))) {
+        return STATUS_SUCCESS;
+    }
+    if (status == STATUS_BUFFER_TOO_SMALL ||
+        (NT_SUCCESS(status) && (type != DEVPROP_TYPE_UINT32 || size != sizeof(value)))) {
+        LogModeProperty(side, L"is not a UINT32", status);
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (!NT_SUCCESS(status)) {
+        LogModeProperty(side, L"could not be read", status);
+        return status;
+    }
+    present = true;
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS DeviceContext::ReadPhysicalSize()
+{
+    // Optional: without both properties a 96 DPI panel is reported.
+    ULONG width = 0;
+    ULONG height = 0;
+    bool hasWidth = false;
+    bool hasHeight = false;
+    NTSTATUS status = ReadPhysicalSide(kPhysicalWidthKey, L"physical width", width, hasWidth);
+    if (NT_SUCCESS(status)) status = ReadPhysicalSide(kPhysicalHeightKey, L"physical height", height, hasHeight);
+    if (!NT_SUCCESS(status)) return status;
+    if (!hasWidth && !hasHeight) {
+        m_physical = DefaultPhysicalSize(m_mode);
+        return STATUS_SUCCESS;
+    }
+    if (hasWidth != hasHeight || !protocol::IsValidPhysicalSize(width, height)) {
+        LogModeProperty(L"physical size", L"is not a pair of 1-4095 mm values", STATUS_INVALID_PARAMETER);
+        return STATUS_INVALID_PARAMETER;
+    }
+    m_physical = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS DeviceContext::ReadCreationProperties()
 {
     NTSTATUS status = ReadInstanceId();
     if (NT_SUCCESS(status)) status = ReadModeSize();
     if (NT_SUCCESS(status)) status = ReadMonitorName();
+    if (NT_SUCCESS(status)) status = ReadPhysicalSize();
     if (!NT_SUCCESS(status)) m_mode = {};
     return status;
 }
@@ -653,7 +706,8 @@ NTSTATUS DeviceContext::ArriveMonitor()
     // needs no per-device state, and the identity (name, serial) Windows uses
     // to remember this monitor's settings.
     MonitorDescription description;
-    if (!BuildMonitorDescription(m_mode, m_monitorName, MonitorSerialNumber(InstanceView()), description)) {
+    if (!BuildMonitorDescription(m_mode, m_physical, m_monitorName, MonitorSerialNumber(InstanceView()),
+                                 description)) {
         return ArrivalResult(L"the monitor description build", STATUS_INVALID_PARAMETER);
     }
     auto context = std::unique_ptr<MonitorContext>(new (std::nothrow) MonitorContext(m_mode, m_instance));

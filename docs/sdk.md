@@ -108,6 +108,8 @@ config.instance_name = L"Studio";        /* NULL: "VirtualDisplay" */
 config.width = 2560;
 config.height = 1440;
 config.monitor_name = "My Screen";       /* NULL: "LumaIdd" */
+config.physical_width_mm = 597;          /* Optional, both or neither: Windows */
+config.physical_height_mm = 336;         /* recommends scaling from the size. */
 lumaidd_device* device = NULL;
 lumaidd_error error = {sizeof(error)};
 lumaidd_status status = lumaidd_device_create(&config, &device, &error);
@@ -123,7 +125,8 @@ lumaidd_device_close(device);            /* removes the display */
 
 With `LUMAIDD_DEVICE_PERSISTENT` the display stays after `lumaidd_device_close`
 and process exit, until `lumaidd_device_remove`. See
-[device-creation.md](device-creation.md) for the details.
+[device-creation.md](device-creation.md) for the details, including how the
+physical size affects scaling.
 
 ## Display helpers
 

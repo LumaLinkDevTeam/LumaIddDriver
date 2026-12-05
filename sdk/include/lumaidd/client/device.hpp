@@ -18,7 +18,7 @@ namespace lumaidd::client {
 
 enum class DeviceStatus {
     Ok,
-    InvalidArgument, // Bad instance name, size or monitor name.
+    InvalidArgument, // Bad instance name, size, monitor name or physical size.
     AccessDenied,    // The caller is not elevated.
     Timeout,         // Windows did not finish creating the device in time.
     SystemError,     // See hr.
@@ -37,6 +37,10 @@ struct VirtualDisplayConfig {
     // Name shown in Windows display settings; printable ASCII, at most 13
     // characters. Empty uses "LumaIdd".
     std::string_view monitorName;
+    // Physical image size in millimeters, each 1..4095; Windows derives the
+    // DPI and the recommended scaling from it. Both 0 reports a 96 DPI panel;
+    // see docs/device-creation.md.
+    std::uint32_t physicalWidthMm{}, physicalHeightMm{};
     // false: the device is removed when the VirtualDisplay is destroyed or the
     // process exits. true: the device stays after that, until
     // RemoveVirtualDisplay.
