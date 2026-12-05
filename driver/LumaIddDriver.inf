@@ -26,8 +26,6 @@ LumaIddDriver.dll=1
 1=%DiskName%
 
 [LumaIddDriver_Install.NT]
-Include=WUDFRD.inf
-Needs=WUDFRD.NT
 CopyFiles=UMDriverCopy
 AddReg=LumaIddDriver_EventLog_AddReg
 
@@ -38,17 +36,23 @@ HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\LumaIddDriver","Eve
 HKLM,"SYSTEM\CurrentControlSet\Services\EventLog\Application\LumaIddDriver","TypesSupported",%REG_DWORD%,7
 
 [LumaIddDriver_Install.NT.hw]
-Include=WUDFRD.inf
-Needs=WUDFRD.NT.HW
 AddReg=LumaIddDriver_HardwareSettings
 
 [LumaIddDriver_HardwareSettings]
 HKR,,"UpperFilters",%REG_MULTI_SZ%,"IndirectKmd"
 HKR,"WUDF","DeviceGroupId",%REG_SZ%,"LumaIddDriver.VirtualDisplay.UMDF"
 
+; The UMDF reflector service is declared here instead of through
+; Include=WUDFRD.inf: Windows 10 does not ship WUDFRD.inf.
 [LumaIddDriver_Install.NT.Services]
-Include=WUDFRD.inf
-Needs=WUDFRD.NT.Services
+AddService=WUDFRd,0x000001fa,WUDFRD_ServiceInstall
+
+[WUDFRD_ServiceInstall]
+DisplayName=%WudfRdDisplayName%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\WUDFRd.sys
 
 [LumaIddDriver_Install.NT.Wdf]
 UmdfService=LumaIddDriver,LumaIddDriver_UMDF
@@ -70,6 +74,7 @@ LumaIddDriver.dll
 ManufacturerName="LumaLinkDevTeam"
 DiskName="LumaIddDriver Installation Disk"
 DeviceName="LumaIddDriver Virtual Display"
+WudfRdDisplayName="Windows Driver Foundation - User-mode Driver Framework Reflector"
 REG_MULTI_SZ=0x00010000
 REG_SZ=0x00000000
 REG_EXPAND_SZ=0x00020000
