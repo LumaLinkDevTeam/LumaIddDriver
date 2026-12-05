@@ -294,7 +294,12 @@ bool FitsEdidTiming(ModeSize mode) noexcept
 
 PhysicalSize DefaultPhysicalSize(ModeSize mode) noexcept
 {
-    return {SizeMm(mode.width), SizeMm(mode.height)};
+    // At least 1 mm, so even a 1-pixel side has a valid size.
+    const auto side = [](std::uint32_t pixels) {
+        const std::uint32_t mm = SizeMm(pixels);
+        return mm == 0 ? 1u : mm;
+    };
+    return {side(mode.width), side(mode.height)};
 }
 
 bool BuildMonitorDescription(ModeSize mode, PhysicalSize physical, std::string_view name, std::uint32_t serial,
