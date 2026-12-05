@@ -31,6 +31,12 @@ inline constexpr std::size_t kMaxDescriptionBytes = kMaxDisplayIdBytes + kEdidBy
 inline constexpr char kManufacturerId[] = "LID";
 inline constexpr std::uint16_t kProductCode = 0x0001;
 
+// Physical image size in millimeters.
+struct PhysicalSize {
+    std::uint32_t widthMm = 0;
+    std::uint32_t heightMm = 0;
+};
+
 struct MonitorDescription {
     DescriptionKind kind = DescriptionKind::Edid;
     std::array<std::uint8_t, kMaxDescriptionBytes> bytes{};
@@ -41,10 +47,19 @@ struct MonitorDescription {
 // kRefreshHz (each side at most 4095 pixels, pixel clock at most 655.35 MHz).
 bool FitsEdidTiming(ModeSize mode) noexcept;
 
+// Physical size of a 96 DPI panel with the mode's pixels, used when the
+// creator sets none.
+PhysicalSize DefaultPhysicalSize(ModeSize mode) noexcept;
+
 // Builds the description of a monitor with exactly one mode. Uses EDID alone
 // when FitsEdidTiming, otherwise DisplayID 2.0 (with the mode) followed by an
-// EDID that carries the identity and a 1024x768 legacy timing. name must
-// satisfy protocol::IsValidMonitorName. Returns false on invalid input.
+// EDID that carries the identity and a legacy timing: the mode at a lower
+// refresh rate, scaled down if a side exceeds 4095 pixels. name must satisfy
+// protocol::IsValidMonitorName; both physical sides must be non-zero. Returns
+// false on invalid input.
+bool BuildMonitorDescription(ModeSize mode, PhysicalSize physical, std::string_view name, std::uint32_t serial,
+                             MonitorDescription& description) noexcept;
+// Same, with DefaultPhysicalSize(mode).
 bool BuildMonitorDescription(ModeSize mode, std::string_view name, std::uint32_t serial,
                              MonitorDescription& description) noexcept;
 

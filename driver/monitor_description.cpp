@@ -20,17 +20,42 @@ constexpr std::uint32_t kVBlank = 20;
 
 constexpr std::uint32_t kMaxEdidSide = 4095;
 constexpr std::uint64_t kMaxEdidClock10kHz = 0xffff;
-constexpr ModeSize kLegacyMode{1024, 768};
 
-// Physical size reported for a 96 DPI panel, so Windows picks 100% scaling.
+// Physical size of a 96 DPI panel.
 constexpr std::uint32_t SizeMm(std::uint32_t pixels) noexcept
 {
     return static_cast<std::uint32_t>((std::uint64_t{pixels} * 254 + 480) / 960);
 }
 
-constexpr std::uint64_t PixelClockHz(ModeSize mode) noexcept
+constexpr std::uint64_t PixelClockHz(ModeSize mode, std::uint32_t refresh = kRefresh) noexcept
 {
-    return (std::uint64_t{mode.width} + kHBlank) * (std::uint64_t{mode.height} + kVBlank) * kRefresh;
+    return (std::uint64_t{mode.width} + kHBlank) * (std::uint64_t{mode.height} + kVBlank) * refresh;
+}
+
+// Timing of the EDID that follows the DisplayID section. Windows takes the
+// panel's native resolution from this preferred timing, so it keeps the mode
+// whenever possible and only lowers the refresh rate to fit the pixel clock.
+// A side above 4095 pixels is scaled down, keeping the aspect ratio.
+struct LegacyTiming {
+    ModeSize mode;
+    std::uint32_t refresh;
+};
+
+LegacyTiming MakeLegacyTiming(ModeSize mode) noexcept
+{
+    const std::uint32_t longest = mode.width > mode.height ? mode.width : mode.height;
+    if (longest > kMaxEdidSide) {
+        const auto scale = [longest](std::uint32_t side) {
+            const auto scaled = static_cast<std::uint32_t>((std::uint64_t{side} * kMaxEdidSide + longest / 2) / longest);
+            return scaled == 0 ? 1u : scaled;
+        };
+        mode = {scale(mode.width), scale(mode.height)};
+    }
+    const std::uint64_t perFrame = PixelClockHz(mode, 1);
+    std::uint64_t refresh = kMaxEdidClock10kHz * 10000 / perFrame;
+    if (refresh > kRefresh) refresh = kRefresh;
+    if (refresh == 0) refresh = 1;
+    return {mode, static_cast<std::uint32_t>(refresh)};
 }
 
 constexpr std::uint8_t Checksum(const std::uint8_t* begin, const std::uint8_t* end) noexcept
@@ -64,11 +89,12 @@ std::uint32_t GetLe16(const std::uint8_t* p) noexcept
 }
 
 // EDID 1.4 detailed timing descriptor (18 bytes).
-void PutDetailedTiming(std::uint8_t* d, ModeSize mode) noexcept
+void PutDetailedTiming(std::uint8_t* d, ModeSize mode, std::uint32_t refresh, PhysicalSize physical) noexcept
 {
-    const auto clock = static_cast<std::uint32_t>((PixelClockHz(mode) + 9999) / 10000);
-    const std::uint32_t hMm = SizeMm(mode.width) > 4095 ? 4095 : SizeMm(mode.width);
-    const std::uint32_t vMm = SizeMm(mode.height) > 4095 ? 4095 : SizeMm(mode.height);
+    auto clock = static_cast<std::uint32_t>((PixelClockHz(mode, refresh) + 9999) / 10000);
+    if (clock > kMaxEdidClock10kHz) clock = kMaxEdidClock10kHz;
+    const std::uint32_t hMm = physical.widthMm > 4095 ? 4095 : physical.widthMm;
+    const std::uint32_t vMm = physical.heightMm > 4095 ? 4095 : physical.heightMm;
     PutLe16(d, clock);
     d[2] = static_cast<std::uint8_t>(mode.width);
     d[3] = static_cast<std::uint8_t>(kHBlank);
@@ -91,8 +117,8 @@ void PutDetailedTiming(std::uint8_t* d, ModeSize mode) noexcept
 
 // EDID 1.4 base block with one detailed timing (the preferred mode), the
 // display product name and an unused descriptor.
-void BuildEdid(std::uint8_t* e, ModeSize timing, ModeSize physical, std::string_view name,
-               std::uint32_t serial) noexcept
+void BuildEdid(std::uint8_t* e, ModeSize timing, std::uint32_t refresh, PhysicalSize physical,
+               std::string_view name, std::uint32_t serial) noexcept
 {
     for (std::size_t i = 0; i < kEdidBytes; ++i) e[i] = 0;
     constexpr std::uint8_t header[]{0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00};
@@ -108,8 +134,8 @@ void BuildEdid(std::uint8_t* e, ModeSize timing, ModeSize physical, std::string_
     e[18] = 1;               // EDID 1.4
     e[19] = 4;
     e[20] = 0xa0;            // Digital input, 8 bits per color, interface not defined.
-    const std::uint32_t hCm = (SizeMm(physical.width) + 5) / 10;
-    const std::uint32_t vCm = (SizeMm(physical.height) + 5) / 10;
+    const std::uint32_t hCm = (physical.widthMm + 5) / 10;
+    const std::uint32_t vCm = (physical.heightMm + 5) / 10;
     e[21] = static_cast<std::uint8_t>(hCm == 0 ? 1 : hCm > 255 ? 255 : hCm);
     e[22] = static_cast<std::uint8_t>(vCm == 0 ? 1 : vCm > 255 ? 255 : vCm);
     e[23] = 120;             // Gamma 2.2
@@ -119,7 +145,7 @@ void BuildEdid(std::uint8_t* e, ModeSize timing, ModeSize physical, std::string_
     for (std::size_t i = 0; i < sizeof(srgb); ++i) e[25 + i] = srgb[i];
     // No established timings (35-37); standard timings unused (38-53).
     for (std::size_t i = 38; i < 54; ++i) e[i] = 0x01;
-    PutDetailedTiming(e + 54, timing);
+    PutDetailedTiming(e + 54, timing, refresh, physical);
     // Display product name descriptor.
     std::uint8_t* n = e + 72;
     n[3] = 0xfc;
@@ -134,12 +160,6 @@ void BuildEdid(std::uint8_t* e, ModeSize timing, ModeSize physical, std::string_
     e[127] = Checksum(e, e + 127);
 }
 
-// Image size in 0.1 mm for a 96 DPI panel.
-constexpr std::uint32_t SizeTenthMm(std::uint32_t pixels) noexcept
-{
-    return static_cast<std::uint32_t>((std::uint64_t{pixels} * 254 + 48) / 96);
-}
-
 // 12-bit DisplayID chromaticity pair (CIE 1931 x and y in 1/4096 units).
 std::uint8_t* PutChroma(std::uint8_t* p, std::uint32_t x, std::uint32_t y) noexcept
 {
@@ -152,7 +172,8 @@ std::uint8_t* PutChroma(std::uint8_t* p, std::uint32_t x, std::uint32_t y) noexc
 // DisplayID 2.0 base section: Product Identification (0x20), Display
 // Parameters (0x21) with the physical size, and one Type VII detailed timing
 // (0x22) marked preferred.
-std::size_t BuildDisplayId(std::uint8_t* s, ModeSize mode, std::string_view name, std::uint32_t serial) noexcept
+std::size_t BuildDisplayId(std::uint8_t* s, ModeSize mode, PhysicalSize physical, std::string_view name,
+                           std::uint32_t serial) noexcept
 {
     std::size_t n = 4;
     // Product Identification Data Block.
@@ -167,13 +188,12 @@ std::size_t BuildDisplayId(std::uint8_t* s, ModeSize mode, std::string_view name
     s[n++] = 2026 - 2000;                // Year of manufacture.
     s[n++] = static_cast<std::uint8_t>(name.size());
     for (char c : name) s[n++] = static_cast<std::uint8_t>(c);
-    // Display Parameters Data Block. The physical size of a 96 DPI panel lets
-    // Windows pick 100% scaling, as with the EDID path.
+    // Display Parameters Data Block with the physical size.
     s[n++] = 0x21;
     s[n++] = 0x00;                       // Image size in 0.1 mm units.
     s[n++] = 29;
-    PutLe16(s + n, SizeTenthMm(mode.width) > 0xffff ? 0xffff : SizeTenthMm(mode.width)); n += 2;
-    PutLe16(s + n, SizeTenthMm(mode.height) > 0xffff ? 0xffff : SizeTenthMm(mode.height)); n += 2;
+    PutLe16(s + n, physical.widthMm > 6553 ? 0xffff : physical.widthMm * 10); n += 2;
+    PutLe16(s + n, physical.heightMm > 6553 ? 0xffff : physical.heightMm * 10); n += 2;
     PutLe16(s + n, mode.width); n += 2;  // Native pixel format.
     PutLe16(s + n, mode.height); n += 2;
     s[n++] = 0x00;                       // Scan left-right, top-bottom; CIE 1931 chromaticity.
@@ -272,22 +292,37 @@ bool FitsEdidTiming(ModeSize mode) noexcept
         (PixelClockHz(mode) + 9999) / 10000 <= kMaxEdidClock10kHz;
 }
 
-bool BuildMonitorDescription(ModeSize mode, std::string_view name, std::uint32_t serial,
+PhysicalSize DefaultPhysicalSize(ModeSize mode) noexcept
+{
+    return {SizeMm(mode.width), SizeMm(mode.height)};
+}
+
+bool BuildMonitorDescription(ModeSize mode, PhysicalSize physical, std::string_view name, std::uint32_t serial,
                              MonitorDescription& description) noexcept
 {
     description = {};
-    if (!IsSupportedModeSize(mode) || !protocol::IsValidMonitorName(name)) return false;
+    if (!IsSupportedModeSize(mode) || !protocol::IsValidMonitorName(name) || physical.widthMm == 0 ||
+        physical.heightMm == 0) {
+        return false;
+    }
     if (FitsEdidTiming(mode)) {
         description.kind = DescriptionKind::Edid;
-        BuildEdid(description.bytes.data(), mode, mode, name, serial);
+        BuildEdid(description.bytes.data(), mode, kRefresh, physical, name, serial);
         description.size = kEdidBytes;
         return true;
     }
     description.kind = DescriptionKind::DisplayIdAndEdid;
-    const std::size_t displayId = BuildDisplayId(description.bytes.data(), mode, name, serial);
-    BuildEdid(description.bytes.data() + displayId, kLegacyMode, mode, name, serial);
+    const std::size_t displayId = BuildDisplayId(description.bytes.data(), mode, physical, name, serial);
+    const LegacyTiming legacy = MakeLegacyTiming(mode);
+    BuildEdid(description.bytes.data() + displayId, legacy.mode, legacy.refresh, physical, name, serial);
     description.size = displayId + kEdidBytes;
     return true;
+}
+
+bool BuildMonitorDescription(ModeSize mode, std::string_view name, std::uint32_t serial,
+                             MonitorDescription& description) noexcept
+{
+    return BuildMonitorDescription(mode, DefaultPhysicalSize(mode), name, serial, description);
 }
 
 ModeSize ParseMonitorDescription(DescriptionKind kind, std::span<const std::uint8_t> bytes) noexcept
