@@ -21,9 +21,9 @@ namespace lumaidd::driver {
 enum class DescriptionKind : std::uint32_t { Edid = 1, DisplayIdAndEdid = 2 };
 
 inline constexpr std::size_t kEdidBytes = 128;
-// DisplayID section: 4 header + product block (3 + 12 + 13) + timing block
-// (3 + 20) + checksum.
-inline constexpr std::size_t kMaxDisplayIdBytes = 4 + 3 + 12 + 13 + 3 + 20 + 1;
+// DisplayID section: 4 header + product block (3 + 12 + 13) + display
+// parameters block (3 + 29) + timing block (3 + 20) + checksum.
+inline constexpr std::size_t kMaxDisplayIdBytes = 4 + 3 + 12 + 13 + 3 + 29 + 3 + 20 + 1;
 inline constexpr std::size_t kMaxDescriptionBytes = kMaxDisplayIdBytes + kEdidBytes;
 
 // Three-letter PNP manufacturer ID written into the EDID. "LID" was not

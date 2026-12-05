@@ -134,8 +134,24 @@ void BuildEdid(std::uint8_t* e, ModeSize timing, ModeSize physical, std::string_
     e[127] = Checksum(e, e + 127);
 }
 
-// DisplayID 2.0 base section: Product Identification (0x20) and one Type VII
-// detailed timing (0x22) marked preferred.
+// Image size in 0.1 mm for a 96 DPI panel.
+constexpr std::uint32_t SizeTenthMm(std::uint32_t pixels) noexcept
+{
+    return static_cast<std::uint32_t>((std::uint64_t{pixels} * 254 + 48) / 96);
+}
+
+// 12-bit DisplayID chromaticity pair (CIE 1931 x and y in 1/4096 units).
+std::uint8_t* PutChroma(std::uint8_t* p, std::uint32_t x, std::uint32_t y) noexcept
+{
+    p[0] = static_cast<std::uint8_t>(x);
+    p[1] = static_cast<std::uint8_t>(((x >> 8) & 0xf) | ((y & 0xf) << 4));
+    p[2] = static_cast<std::uint8_t>(y >> 4);
+    return p + 3;
+}
+
+// DisplayID 2.0 base section: Product Identification (0x20), Display
+// Parameters (0x21) with the physical size, and one Type VII detailed timing
+// (0x22) marked preferred.
 std::size_t BuildDisplayId(std::uint8_t* s, ModeSize mode, std::string_view name, std::uint32_t serial) noexcept
 {
     std::size_t n = 4;
@@ -151,6 +167,26 @@ std::size_t BuildDisplayId(std::uint8_t* s, ModeSize mode, std::string_view name
     s[n++] = 2026 - 2000;                // Year of manufacture.
     s[n++] = static_cast<std::uint8_t>(name.size());
     for (char c : name) s[n++] = static_cast<std::uint8_t>(c);
+    // Display Parameters Data Block. The physical size of a 96 DPI panel lets
+    // Windows pick 100% scaling, as with the EDID path.
+    s[n++] = 0x21;
+    s[n++] = 0x00;                       // Image size in 0.1 mm units.
+    s[n++] = 29;
+    PutLe16(s + n, SizeTenthMm(mode.width) > 0xffff ? 0xffff : SizeTenthMm(mode.width)); n += 2;
+    PutLe16(s + n, SizeTenthMm(mode.height) > 0xffff ? 0xffff : SizeTenthMm(mode.height)); n += 2;
+    PutLe16(s + n, mode.width); n += 2;  // Native pixel format.
+    PutLe16(s + n, mode.height); n += 2;
+    s[n++] = 0x00;                       // Scan left-right, top-bottom; CIE 1931 chromaticity.
+    // sRGB primaries and D65 white point.
+    std::uint8_t* chroma = s + n;
+    chroma = PutChroma(chroma, 2621, 1352);
+    chroma = PutChroma(chroma, 1229, 2458);
+    chroma = PutChroma(chroma, 614, 246);
+    chroma = PutChroma(chroma, 1281, 1348);
+    n = static_cast<std::size_t>(chroma - s);
+    for (int i = 0; i < 6; ++i) s[n++] = 0; // Luminance not specified.
+    s[n++] = 0x02;                       // 8 bits per color, technology not specified.
+    s[n++] = 120;                        // Gamma 2.2
     // Type VII Timing Data Block, one 20-byte descriptor.
     s[n++] = 0x22;
     s[n++] = 0x00;
